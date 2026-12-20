@@ -80,6 +80,10 @@ The launcher can update itself and you can use it in portable mode too.
 
 ![Console](readme/log.png)
 
+## Releasing
+
+To ship a new version of the SGN Launcher to players, follow [docs/RELEASING.md](docs/RELEASING.md).
+
 ## Contributing
 
 Pull requests can be submitted on GitHub, but we will accept them at our discretion. Please note that your code must follow Oracle's Java Code Conventions.

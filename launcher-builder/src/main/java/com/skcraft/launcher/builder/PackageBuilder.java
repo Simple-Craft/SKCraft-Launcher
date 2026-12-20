@@ -20,6 +20,9 @@ import com.google.common.io.Files;
 import com.skcraft.launcher.Launcher;
 import com.skcraft.launcher.LauncherUtils;
 import com.skcraft.launcher.builder.loaders.*;
+import com.skcraft.launcher.builder.packing.ObjectPacker;
+import com.skcraft.launcher.builder.packing.PackResult;
+import com.google.common.base.Strings;
 import com.skcraft.launcher.model.loader.BasicInstallProfile;
 import com.skcraft.launcher.model.minecraft.Library;
 import com.skcraft.launcher.model.minecraft.ReleaseList;
@@ -35,6 +38,7 @@ import lombok.extern.java.Log;
 
 import java.io.*;
 import java.net.URL;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -62,6 +66,9 @@ public class PackageBuilder {
 
     @Getter @Setter
     private File baseDir;
+    /** Where loose objects are written, which is a staging directory when packing. */
+    @Getter @Setter
+    private File objectsDir;
 
     private List<Library> loaderLibraries = Lists.newArrayList();
     private List<Library> installerLibraries = Lists.newArrayList();
@@ -165,7 +172,8 @@ public class PackageBuilder {
                 if (basicProfile.isLegacy()) {
                     processor = new OldForgeLoaderProcessor();
                 } else {
-                    processor = new ModernForgeLoaderProcessor();
+                    processor = new ModernForgeLoaderProcessor(objectsDir != null ? objectsDir
+                            : new File(baseDir, manifest.getObjectsLocation()));
                 }
             } else if (BuilderUtils.getZipEntry(jarFile, "fabric-installer.json") != null) {
             	processor = new FabricLoaderProcessor(FabricLoaderProcessor.Variant.FABRIC);
@@ -399,15 +407,26 @@ public class PackageBuilder {
      * @throws InterruptedException on interruption
      */
     public static void main(String[] args) throws IOException, InterruptedException {
-        BuilderOptions options;
         try {
-            options = parseArgs(args);
+            build(args);
         } catch (ParameterException e) {
             new JCommander().usage();
             System.err.println("error: " + e.getMessage());
             System.exit(1);
-            return;
         }
+    }
+
+    /**
+     * Build a package given the arguments.
+     *
+     * @param args arguments
+     * @return what was packed, or null if the package was built with loose objects
+     * @throws ParameterException if the arguments are invalid
+     * @throws IOException thrown on I/O error
+     * @throws InterruptedException on interruption
+     */
+    public static PackResult build(String[] args) throws IOException, InterruptedException {
+        BuilderOptions options = parseArgs(args);
 
         // Initialize
         SimpleLogFormatter.configureGlobalLogger();
@@ -432,15 +451,139 @@ public class PackageBuilder {
         manifest.setLibrariesLocation(options.getLibrariesLocation());
         manifest.setObjectsLocation(options.getObjectsLocation());
 
-        builder.scan(options.getFilesDir());
-        builder.addFiles(options.getFilesDir(), options.getObjectsDir());
-        builder.addLoaders(options.getLoadersDir(), options.getLibrariesDir());
-        builder.downloadLibraries(options.getLibrariesDir());
-        builder.writeManifest(options.getManifestPath());
+        boolean packing = !options.isLooseObjects();
+        File objectsDir = options.getObjectsDir();
+        File stagingDir = null;
+        if (packing) {
+            manifest.setPacksLocation(options.getPacksLocation());
+            if (objectsDir == null) {
+                stagingDir = Files.createTempDir();
+                objectsDir = stagingDir;
+            }
+        }
+        builder.setObjectsDir(objectsDir);
 
-        logSection("Done");
+        try {
+            builder.scan(options.getFilesDir());
+            builder.addFiles(options.getFilesDir(), objectsDir);
+            builder.addLoaders(options.getLoadersDir(), options.getLibrariesDir());
+            builder.downloadLibraries(options.getLibrariesDir());
 
-        log.info("Now upload the contents of " + options.getOutputPath() + " to your web server or CDN!");
+            PackResult packResult = null;
+            if (packing) {
+                packResult = builder.packObjects(options.getPacksDir(), objectsDir, options.isRepack(),
+                        findOtherManifests(options.getManifestPath()));
+            }
+
+            builder.writeManifest(options.getManifestPath());
+
+            logSection("Done");
+
+            if (packResult != null) {
+                logUploadInstructions(options, packResult);
+            } else {
+                log.info("Now upload the contents of " + options.getOutputPath() + " to your web server or CDN!");
+            }
+
+            return packResult;
+        } finally {
+            if (stagingDir != null) {
+                deleteRecursively(stagingDir);
+            }
+        }
+    }
+
+    /**
+     * Store the manifest's objects in pack files.
+     *
+     * @param packsDir the directory of pack files and the pack index
+     * @param objectsDir the directory the loose objects were written to
+     * @param repack true to put every object in one new pack
+     * @return what was packed
+     * @throws IOException on I/O error
+     */
+    public PackResult packObjects(File packsDir, File objectsDir, boolean repack,
+                                  Collection<Manifest> otherManifests) throws IOException {
+        logSection("Packing objects...");
+
+        ObjectPacker packer = new ObjectPacker(packsDir, mapper);
+        packer.setRepack(repack);
+        packer.setOtherManifests(otherManifests);
+        packer.loadIndex();
+
+        String packName = Strings.nullToEmpty(manifest.getName());
+        if (manifest.getVersion() != null) {
+            packName += "-" + manifest.getVersion();
+        }
+
+        return packer.pack(manifest, objectsDir, packName);
+    }
+
+    /**
+     * Read the other packed manifests next to the one being built. They usually share
+     * the pack files (every modpack of a creator-tools workspace builds into the same
+     * folder), so their objects must not be dropped from the pack index.
+     *
+     * @param manifestPath the manifest being built, which is left out
+     * @return the other manifests that use pack files
+     */
+    static List<Manifest> findOtherManifests(File manifestPath) {
+        List<Manifest> manifests = Lists.newArrayList();
+        File dir = manifestPath.getAbsoluteFile().getParentFile();
+        File[] files = dir != null ? dir.listFiles() : null;
+        if (files == null) return manifests;
+
+        ObjectMapper reader = new ObjectMapper()
+                .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+
+        for (File file : files) {
+            if (!file.isFile() || !file.getName().endsWith(".json")) continue;
+            if (file.getAbsoluteFile().equals(manifestPath.getAbsoluteFile())) continue;
+
+            try {
+                Manifest other = reader.readValue(file, Manifest.class);
+                if (other.getObjectIndex() != null && !other.getObjectIndex().isEmpty()) {
+                    log.info("Keeping the objects used by " + file.getName() + " in the pack index");
+                    manifests.add(other);
+                }
+            } catch (Exception e) {
+                // Not a manifest (such as packages.json)
+            }
+        }
+
+        return manifests;
+    }
+
+    private static void logUploadInstructions(BuilderOptions options, PackResult result) {
+        log.info("This version uses " + result.getObjectCount() + " object(s) from " +
+                result.getPacksUsed().size() + " pack file(s).");
+        log.info("Upload these files to your web server or CDN, in this order:");
+        if (result.getPackFile() != null) {
+            log.info("  1. " + result.getPackFile().getAbsolutePath() + " (new pack, " +
+                    result.getNewObjectCount() + " object(s), " + result.getNewBytes() + " bytes)");
+        } else {
+            log.info("  1. (no new pack file: every object was already packed)");
+        }
+        log.info("  2. " + options.getManifestPath().getAbsolutePath());
+        log.info("  3. your package listing (packages.json), if it changed");
+        log.info("Pack files must keep their names, next to the manifest in '" + options.getPacksLocation() +
+                "/'. Keep older pack files published: this version still uses " + result.getPacksUsed());
+        if (!result.getUnusedPacks().isEmpty()) {
+            log.info("No manifest uses these pack files anymore. Delete them from the CDN (after uploading " +
+                    "the new manifest) and from the packs folder: " + result.getUnusedPacks());
+        }
+    }
+
+    private static void deleteRecursively(File file) {
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                deleteRecursively(child);
+            }
+        }
+        if (!file.delete() && file.exists()) {
+            log.warning("Could not delete " + file.getAbsolutePath());
+        }
     }
 
     private static void logSection(String name) {

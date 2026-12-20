@@ -12,6 +12,8 @@ application {
 dependencies {
     api project(':launcher')
     implementation 'org.apache.commons:commons-compress:1.21'
+
+    testImplementation testFixtures(project(':launcher'))
 }
 
 shadowJar {

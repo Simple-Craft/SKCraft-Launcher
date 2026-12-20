@@ -31,12 +31,19 @@ import java.util.Map;
 @EqualsAndHashCode(callSuper = true)
 public class Manifest extends BaseManifest {
 
-    public static final int MIN_PROTOCOL_VERSION = 3;
+    public static final int MIN_PROTOCOL_VERSION = 4;
+    public static final String DEFAULT_PACKS_LOCATION = "packs";
 
     private int minimumVersion;
     private URL baseUrl;
     private String librariesLocation;
     private String objectsLocation;
+    private String packsLocation;
+    /**
+     * Where each object (keyed by SHA-1) used by this manifest is stored in the
+     * pack files. Objects not listed here are downloaded loose from the objects location.
+     */
+    private Map<String, PackedObject> objectIndex = new HashMap<String, PackedObject>();
     private String gameVersion;
     @JsonProperty("launch")
     private LaunchModifier launchModifier;
@@ -50,7 +57,7 @@ public class Manifest extends BaseManifest {
 
     @JsonIgnore
     public URL getLibrariesUrl() {
-        if (Strings.nullToEmpty(getLibrariesLocation()) == null) {
+        if (Strings.isNullOrEmpty(getLibrariesLocation())) {
             return null;
         }
 
@@ -63,7 +70,7 @@ public class Manifest extends BaseManifest {
 
     @JsonIgnore
     public URL getObjectsUrl() {
-        if (Strings.nullToEmpty(getObjectsLocation()) == null) {
+        if (Strings.isNullOrEmpty(getObjectsLocation())) {
             return baseUrl;
         }
 
@@ -72,6 +79,34 @@ public class Manifest extends BaseManifest {
         } catch (MalformedURLException e) {
             throw new RuntimeException(e);
         }
+    }
+
+    @JsonIgnore
+    public URL getPacksUrl() {
+        String location = Strings.isNullOrEmpty(getPacksLocation()) ? DEFAULT_PACKS_LOCATION : getPacksLocation();
+
+        try {
+            return LauncherUtils.concat(baseUrl, location + "/");
+        } catch (MalformedURLException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /**
+     * Find where an object is stored in the pack files.
+     *
+     * @param hash the SHA-1 of the object
+     * @return the packed object, or null if the object is not packed
+     */
+    public PackedObject findPackedObject(String hash) {
+        if (hash == null || objectIndex == null) {
+            return null;
+        }
+        return objectIndex.get(hash.toLowerCase());
+    }
+
+    public void setObjectIndex(Map<String, PackedObject> objectIndex) {
+        this.objectIndex = objectIndex != null ? objectIndex : new HashMap<String, PackedObject>();
     }
 
     public void updateName(String name) {

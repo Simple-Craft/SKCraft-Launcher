@@ -26,6 +26,15 @@ import java.util.zip.ZipEntry;
 
 @Log
 public class ModernForgeLoaderProcessor implements ILoaderProcessor {
+	private final File objectsDir;
+
+	/**
+	 * @param objectsDir where to write the loader's extra files as objects
+	 */
+	public ModernForgeLoaderProcessor(File objectsDir) {
+		this.objectsDir = objectsDir;
+	}
+
 	@Override
 	public LoaderResult process(File loaderJar, Manifest manifest, ObjectMapper mapper, File baseDir) throws IOException {
 		JarFile jarFile = new JarFile(loaderJar);
@@ -110,7 +119,6 @@ public class ModernForgeLoaderProcessor implements ILoaderProcessor {
 
 				// Extract the data files
 				List<DownloadableFile> extraFiles = Lists.newArrayList();
-				File objectsDir = new File(baseDir, manifest.getObjectsLocation());
 
 				ZipEntry clientBinpatch = BuilderUtils.getZipEntry(jarFile, "data/client.lzma");
 				if (clientBinpatch != null) {

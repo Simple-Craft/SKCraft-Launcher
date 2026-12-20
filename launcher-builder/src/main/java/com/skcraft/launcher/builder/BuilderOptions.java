@@ -63,6 +63,16 @@ public class BuilderOptions {
     @Parameter(names = "--objects-url")
     private String objectsLocation = "objects";
 
+    // Packing
+    @Parameter(names = "--packs-dest", description = "Where to write pack files and the pack index")
+    private File packsDir;
+    @Parameter(names = "--packs-url", description = "The location of the pack files, relative to the manifest")
+    private String packsLocation = "packs";
+    @Parameter(names = "--loose-objects", description = "Write one file per object instead of pack files (old format)")
+    private boolean looseObjects;
+    @Parameter(names = "--repack", description = "Put every object in one new pack instead of only new objects")
+    private boolean repack;
+
     // Misc
     @Parameter(names = "--pretty-print")
     private boolean prettyPrinting;
@@ -88,9 +98,14 @@ public class BuilderOptions {
             loadersDir = new File(inputPath, DEFAULT_LOADERS_DIRNAME);
         }
 
-        if (objectsDir == null) {
+        if (objectsDir == null && looseObjects) {
             requireOutputPath("--objects-dest");
             objectsDir = new File(outputPath, objectsLocation);
+        }
+
+        if (packsDir == null && !looseObjects) {
+            requireOutputPath("--packs-dest");
+            packsDir = new File(outputPath, packsLocation);
         }
 
         if (librariesDir == null) {

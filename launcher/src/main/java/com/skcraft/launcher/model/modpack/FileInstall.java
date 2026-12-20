@@ -11,6 +11,7 @@ import com.google.common.hash.HashFunction;
 import com.google.common.hash.Hashing;
 import com.google.common.io.Files;
 import com.skcraft.launcher.install.*;
+import com.skcraft.launcher.install.packed.PackedObjectHandle;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NonNull;
@@ -55,9 +56,17 @@ public class FileInstall extends ManifestEntry {
         String targetPath = getTargetPath();
         File targetFile = new File(extras.getContentDir(), targetPath);
         String fileVersion = getImpliedVersion();
-        URL url = concat(getManifest().getObjectsUrl(), getLocation());
 
         if (shouldUpdate(cache, targetFile)) {
+            PackedObject packed = getManifest().findPackedObject(hash);
+            if (packed != null) {
+                PackedObjectHandle handle = installer.getDownloader().downloadPacked(
+                        getManifest().getPacksUrl(), hash, packed, to);
+                installer.queue(new PackedFileMover(log, handle, targetFile));
+                return;
+            }
+
+            URL url = concat(getManifest().getObjectsUrl(), getLocation());
             long size = this.size;
             if (size <= 0) {
                 size = 10 * 1024;

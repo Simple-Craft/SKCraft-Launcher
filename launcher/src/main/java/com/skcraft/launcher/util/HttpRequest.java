@@ -269,6 +269,20 @@ public class HttpRequest implements Closeable, ProgressObservable {
     }
 
     /**
+     * Get a response header.
+     *
+     * @param name the header name
+     * @return the value, or null if the header is not present
+     */
+    public String getHeaderField(String name) {
+        if (conn == null) {
+            throw new IllegalArgumentException("No connection has been made");
+        }
+
+        return conn.getHeaderField(name);
+    }
+
+    /**
      * Check if the response code indicates a successful request.
      * @return True if response code is 2xx, false otherwise.
      * @throws IOException on I/O error getting the response code.
