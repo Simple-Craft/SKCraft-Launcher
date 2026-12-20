@@ -4,7 +4,8 @@ name: Release launcher
 # "production" environment, publishes it to players through BunnyCDN.
 # See docs/RELEASING.md.
 #
-# Needs, in the repository settings:
+# Needs, in the "production" environment's settings (alongside its required
+# reviewers and its v*.*.* tag rule):
 #   variable BUNNY_STORAGE_URL       storage zone endpoint, e.g. https://ny.storage.bunnycdn.com/sgn-mc-modpacks
 #   secret   BUNNY_STORAGE_PASSWORD  the storage zone's FTP & API access password
 #
@@ -135,8 +136,8 @@ jobs:
 
       - name: Check configuration
         run: |
-          [ -n "$BUNNY_STORAGE_URL" ] || { echo "::error::Set the BUNNY_STORAGE_URL repository variable."; exit 1; }
-          [ -n "$BUNNY_STORAGE_PASSWORD" ] || { echo "::error::Set the BUNNY_STORAGE_PASSWORD repository secret."; exit 1; }
+          [ -n "$BUNNY_STORAGE_URL" ] || { echo "::error::Set the BUNNY_STORAGE_URL variable in the production environment."; exit 1; }
+          [ -n "$BUNNY_STORAGE_PASSWORD" ] || { echo "::error::Set the BUNNY_STORAGE_PASSWORD secret in the production environment."; exit 1; }
 
       # Again, in case another release went out while this one waited for approval
       - name: Check the version is still newer than the live one

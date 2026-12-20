@@ -72,13 +72,16 @@ problem and re-run the failed job, or delete the tag and push it again.
 
 ### One-time setup
 
-In the repository's **Settings**:
+In the repository's **Settings → Environments → production**:
 
-| Where | Name | Value |
-|---|---|---|
-| Secrets and variables → Actions → **Variables** | `BUNNY_STORAGE_URL` | `https://ny.storage.bunnycdn.com/sgn-mc-modpacks` |
-| Secrets and variables → Actions → **Secrets** | `BUNNY_STORAGE_PASSWORD` | Bunny dashboard → Storage → *sgn-mc-modpacks* → FTP & API Access → **Password** (not the read-only one, and not the account API key) |
-| Environments | `production` | Add yourself under **Required reviewers**, and under *Deployment branches and tags* allow only tags matching `v*.*.*` |
+- **Required reviewers:** yourself, so every release waits for your approval.
+- **Deployment branches and tags:** only tags matching `v*.*.*`.
+- **Environment variable** `BUNNY_STORAGE_URL` = `https://ny.storage.bunnycdn.com/sgn-mc-modpacks`
+- **Environment secret** `BUNNY_STORAGE_PASSWORD` = Bunny dashboard → Storage → *sgn-mc-modpacks* →
+  FTP & API Access → **Password** (not the read-only one, and not the account API key)
+
+These are environment settings rather than repository ones, so only the approved deploy job
+can read them.
 
 The workflow reads the public URLs from `selfUpdateUrl` in `launcher.properties`, so the
 CDN folder layout is defined in one place.
