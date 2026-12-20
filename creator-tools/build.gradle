@@ -17,6 +17,8 @@ dependencies {
 }
 
 processResources {
+    // The filter reads the version, so a version change must re-run this task
+    inputs.property('version', project.version)
     filesMatching('**/*.properties') {
         filter {
             it.replace('${project.version}', project.version)
