@@ -817,10 +817,11 @@ public class PackManagerController {
         if (options != null) {
             ConsoleFrame.showMessages();
             PackBuilder builder = new PackBuilder(pack, options.getDestDir(), options.getVersion(), options.getManifestFilename(), false, true);
+            builder.setRepack(options.isRepack());
             Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(builder), executor)
                     .handleAsync(result -> {
                         ConsoleFrame.hideMessages();
-                        SwingHelper.showMessageDialog(frame, "Successfully generated the package files.", "Success", null, JOptionPane.INFORMATION_MESSAGE);
+                        SwingHelper.showMessageDialog(frame, builder.getUploadSummary(), "Success", null, JOptionPane.INFORMATION_MESSAGE);
                     }, ex -> {}, SwingExecutor.INSTANCE);
             ProgressDialog.showProgress(frame, deferred, builder, "Building modpack...", "Building modpack...");
             SwingHelper.addErrorDialogCallback(frame, deferred);

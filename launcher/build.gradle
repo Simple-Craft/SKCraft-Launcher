@@ -1,6 +1,7 @@
 plugins {
     id 'application'
     id 'java-library'
+    id 'java-test-fixtures'
     id "com.github.johnrengelman.shadow"
     id 'io.freefair.lombok'
 }
@@ -21,6 +22,8 @@ dependencies {
 
     implementation 'com.googlecode.plist:dd-plist:1.23'
     implementation 'net.java.dev.jna:jna-platform:5.11.0'
+
+    testFixturesImplementation 'com.google.guava:guava:15.0'
 }
 
 processResources {

@@ -1,6 +1,7 @@
 package com.skcraft.launcher.model.modpack;
 
 import com.skcraft.launcher.install.Installer;
+import com.skcraft.launcher.install.packed.PackedObjectHandle;
 import com.skcraft.launcher.model.minecraft.Side;
 import lombok.Data;
 import lombok.NonNull;
@@ -20,6 +21,14 @@ public class DownloadableFile {
 	private int size;
 
 	public LocalFile download(@NonNull Installer installer, Manifest manifest) throws MalformedURLException {
+		PackedObject packed = manifest.findPackedObject(hash);
+		if (packed != null) {
+			// The handle's reference is never released, so the file stays where it is
+			PackedObjectHandle handle = installer.getDownloader().downloadPacked(
+					manifest.getPacksUrl(), hash, packed, name);
+			return new LocalFile(handle.getFile(), name);
+		}
+
 		URL url = concat(manifest.getObjectsUrl(), getLocation());
 
 		File local = installer.getDownloader().download(url, hash, size, name);

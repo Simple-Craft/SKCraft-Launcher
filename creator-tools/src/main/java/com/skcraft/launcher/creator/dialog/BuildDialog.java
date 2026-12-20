@@ -23,6 +23,7 @@ public class BuildDialog extends JDialog {
     private final DirectoryField destDirField = new DirectoryField();
     private final JTextField versionText = new JTextField(20);
     private final JTextField manifestFilenameText = new JTextField(30);
+    private final JCheckBox repackCheck = new JCheckBox("Repack all files into one new pack file");
     @Getter
     private BuildOptions options;
 
@@ -51,6 +52,11 @@ public class BuildDialog extends JDialog {
 
         container.add(new JLabel("Output Directory:"));
         container.add(destDirField, "span");
+
+        repackCheck.setToolTipText("<html>Normally only new or changed files go into a new pack file.<br>" +
+                "Repacking puts every file of this version into one pack, which makes fresh installs<br>" +
+                "use a single pack file. It means one large upload, so only do it now and then.</html>");
+        container.add(repackCheck, "skip, span");
 
         JButton buildButton = new JButton("Build");
         JButton cancelButton = new JButton("Cancel");
@@ -86,7 +92,8 @@ public class BuildDialog extends JDialog {
             return;
         }
 
-        options = new BuildOptions(version, manifestFilename, new File(destDirField.getPath()));
+        options = new BuildOptions(version, manifestFilename, new File(destDirField.getPath()),
+                repackCheck.isSelected());
         dispose();
     }
 
@@ -104,6 +111,7 @@ public class BuildDialog extends JDialog {
         private final String version;
         private final String manifestFilename;
         private final File destDir;
+        private final boolean repack;
     }
 
 }
