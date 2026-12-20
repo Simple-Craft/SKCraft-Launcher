@@ -13,6 +13,7 @@ import com.google.common.base.Supplier;
 import com.google.common.util.concurrent.ListeningExecutorService;
 import com.google.common.util.concurrent.MoreExecutors;
 import com.skcraft.launcher.auth.*;
+import com.skcraft.launcher.discord.DiscordPresenceService;
 import com.skcraft.launcher.launch.LaunchSupervisor;
 import com.skcraft.launcher.model.minecraft.Library;
 import com.skcraft.launcher.model.minecraft.VersionManifest;
@@ -66,6 +67,7 @@ public final class Launcher {
     @Getter private final LaunchSupervisor launchSupervisor = new LaunchSupervisor(this);
     @Getter private final UpdateManager updateManager = new UpdateManager(this);
     @Getter private final InstanceTasks instanceTasks = new InstanceTasks(this);
+    @Getter private final DiscordPresenceService discordPresence = new DiscordPresenceService(this);
     private final Environment env = Environment.getInstance();
 
     /**
@@ -404,6 +406,8 @@ public final class Launcher {
     public Window showLauncherWindow() {
         Window window = mainWindowSupplier.get();
         window.setVisible(true);
+
+        discordPresence.setIdle();
 
         return window;
     }

@@ -25,6 +25,10 @@ subprojects {
 
     repositories {
         mavenCentral()
+        maven {
+            url 'https://jitpack.io'
+            content { includeGroup 'com.github.jagrosh' }
+        }
     }
 
     if (JavaVersion.current().isJava8Compatible()) {

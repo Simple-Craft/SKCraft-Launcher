@@ -16,6 +16,7 @@ dependencies {
 shadowJar {
     dependsOn ':launcher:shadowJar'
     archiveClassifier.set("")
+    mergeServiceFiles()
 }
 
 // Work around gradle shadow bug

@@ -139,6 +139,7 @@ public class LaunchSupervisor {
         Futures.addCallback(processFuture, new FutureCallback<Process>() {
             @Override
             public void onSuccess(Process result) {
+                launcher.getDiscordPresence().setPlaying(instance);
                 SwingUtilities.invokeLater(listener::gameStarted);
             }
 
@@ -154,6 +155,7 @@ public class LaunchSupervisor {
 
         // Clean up at the very end
         future.addListener(() -> {
+            launcher.getDiscordPresence().setIdle();
             try {
                 log.info("Process ended; cleaning up " + extractDir.getAbsolutePath());
                 FileUtils.deleteDirectory(extractDir);

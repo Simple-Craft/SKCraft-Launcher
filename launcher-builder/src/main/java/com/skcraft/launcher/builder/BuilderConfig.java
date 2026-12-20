@@ -6,6 +6,7 @@
 
 package com.skcraft.launcher.builder;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.google.common.collect.Lists;
 import com.skcraft.launcher.model.modpack.LaunchModifier;
@@ -18,11 +19,14 @@ import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.base.Strings.emptyToNull;
 
 @Data
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class BuilderConfig {
 
     private String name;
     private String title;
     private String gameVersion;
+    private String discordLargeImageKey;
+    private String discordSmallImageKey;
     @JsonProperty("launch")
     private LaunchModifier launchModifier = new LaunchModifier();
     private List<FeaturePattern> features = Lists.newArrayList();
@@ -44,6 +48,8 @@ public class BuilderConfig {
         manifest.updateName(getName());
         manifest.updateTitle(getTitle());
         manifest.updateGameVersion(getGameVersion());
+        manifest.updateDiscordLargeImageKey(getDiscordLargeImageKey());
+        manifest.updateDiscordSmallImageKey(getDiscordSmallImageKey());
         manifest.setLaunchModifier(getLaunchModifier());
     }
 

@@ -30,6 +30,7 @@ import java.util.Arrays;
  */
 public class ConfigurationDialog extends JDialog {
 
+    private final Launcher launcher;
     private final Configuration config;
     private final ObjectSwingMapper mapper;
 
@@ -44,6 +45,7 @@ public class ConfigurationDialog extends JDialog {
     private final FormPanel gameSettingsPanel = new FormPanel();
     private final JSpinner widthSpinner = new JSpinner();
     private final JSpinner heightSpinner = new JSpinner();
+    private final JCheckBox enableDiscordCheck = new JCheckBox(SharedLocale.tr("options.enableDiscord"));
     private final FormPanel proxySettingsPanel = new FormPanel();
     private final JCheckBox useProxyCheck = new JCheckBox(SharedLocale.tr("options.useProxyCheck"));
     private final JTextField proxyHostText = new JTextField();
@@ -67,6 +69,7 @@ public class ConfigurationDialog extends JDialog {
     public ConfigurationDialog(Window owner, @NonNull Launcher launcher) {
         super(owner, ModalityType.DOCUMENT_MODAL);
 
+        this.launcher = launcher;
         this.config = launcher.getConfig();
         mapper = new ObjectSwingMapper(config);
 
@@ -97,6 +100,7 @@ public class ConfigurationDialog extends JDialog {
         mapper.map(permGenSpinner, "permGen");
         mapper.map(widthSpinner, "windowWidth");
         mapper.map(heightSpinner, "windowHeight");
+        mapper.map(enableDiscordCheck, "discordEnabled");
         mapper.map(useProxyCheck, "proxyEnabled");
         mapper.map(proxyHostText, "proxyHost");
         mapper.map(proxyPortText, "proxyPort");
@@ -120,6 +124,7 @@ public class ConfigurationDialog extends JDialog {
 
         gameSettingsPanel.addRow(new JLabel(SharedLocale.tr("options.windowWidth")), widthSpinner);
         gameSettingsPanel.addRow(new JLabel(SharedLocale.tr("options.windowHeight")), heightSpinner);
+        gameSettingsPanel.addRow(enableDiscordCheck);
         SwingHelper.removeOpaqueness(gameSettingsPanel);
         tabbedPane.addTab(SharedLocale.tr("options.minecraftTab"), SwingHelper.alignTabbedPane(gameSettingsPanel));
 
@@ -202,6 +207,7 @@ public class ConfigurationDialog extends JDialog {
         config.setJavaRuntime((JavaRuntime) jvmRuntime.getSelectedItem());
 
         Persistence.commitAndForget(config);
+        launcher.getDiscordPresence().reapply();
         dispose();
     }
 

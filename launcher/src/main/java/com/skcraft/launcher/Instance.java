@@ -7,6 +7,7 @@
 package com.skcraft.launcher;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.google.common.io.Files;
 import com.skcraft.launcher.launch.JavaProcessBuilder;
@@ -23,6 +24,7 @@ import java.util.Date;
  * of the game, with separate files and so on.
  */
 @Data
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class Instance implements Comparable<Instance> {
 
     private String title;
@@ -31,6 +33,8 @@ public class Instance implements Comparable<Instance> {
     private boolean updatePending;
     private boolean installed;
     private Date lastAccessed;
+    private String discordLargeImageKey;
+    private String discordSmallImageKey;
     @JsonProperty("launch")
     private LaunchModifier launchModifier;
     private InstanceSettings settings = new InstanceSettings();

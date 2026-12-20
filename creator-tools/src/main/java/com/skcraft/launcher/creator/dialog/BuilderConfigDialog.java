@@ -27,6 +27,8 @@ public class BuilderConfigDialog extends JDialog {
     private final JTextField nameText = new JTextField(20);
     private final JTextField titleText = new JTextField(30);
     private final JTextField gameVersionText = new JTextField(10);
+    private final JTextField discordLargeImageKeyText = new JTextField(30);
+    private final JTextField discordSmallImageKeyText = new JTextField(30);
     private final JTextArea launchFlagsArea = new JTextArea(10, 40);
     private final JTextArea userFilesIncludeArea = new JTextArea(15, 40);
     private final JTextArea userFilesExcludeArea = new JTextArea(8, 40);
@@ -56,6 +58,8 @@ public class BuilderConfigDialog extends JDialog {
         nameText.setComponentPopupMenu(TextFieldPopupMenu.INSTANCE);
         titleText.setComponentPopupMenu(TextFieldPopupMenu.INSTANCE);
         gameVersionText.setComponentPopupMenu(TextFieldPopupMenu.INSTANCE);
+        discordLargeImageKeyText.setComponentPopupMenu(TextFieldPopupMenu.INSTANCE);
+        discordSmallImageKeyText.setComponentPopupMenu(TextFieldPopupMenu.INSTANCE);
         launchFlagsArea.setComponentPopupMenu(TextFieldPopupMenu.INSTANCE);
         userFilesIncludeArea.setComponentPopupMenu(TextFieldPopupMenu.INSTANCE);
 
@@ -121,6 +125,12 @@ public class BuilderConfigDialog extends JDialog {
 
         container.add(new JLabel("Game Version:"));
         container.add(gameVersionText, "span");
+
+        container.add(new JLabel("Discord Large Image Key:"));
+        container.add(discordLargeImageKeyText, "span");
+
+        container.add(new JLabel("Discord Small Image Key:"));
+        container.add(discordSmallImageKeyText, "span");
 
         return container;
     }
@@ -202,6 +212,8 @@ public class BuilderConfigDialog extends JDialog {
         SwingHelper.setTextAndResetCaret(nameText, config.getName());
         SwingHelper.setTextAndResetCaret(titleText, config.getTitle());
         SwingHelper.setTextAndResetCaret(gameVersionText, config.getGameVersion());
+        SwingHelper.setTextAndResetCaret(discordLargeImageKeyText, config.getDiscordLargeImageKey());
+        SwingHelper.setTextAndResetCaret(discordSmallImageKeyText, config.getDiscordSmallImageKey());
         SwingHelper.setTextAndResetCaret(launchFlagsArea, SwingHelper.listToLines(config.getLaunchModifier().getFlags()));
         SwingHelper.setTextAndResetCaret(userFilesIncludeArea, SwingHelper.listToLines(config.getUserFiles().getInclude()));
         SwingHelper.setTextAndResetCaret(userFilesExcludeArea, SwingHelper.listToLines(config.getUserFiles().getExclude()));
@@ -213,6 +225,8 @@ public class BuilderConfigDialog extends JDialog {
         config.setName(nameText.getText().trim());
         config.setTitle(Strings.emptyToNull(titleText.getText().trim()));
         config.setGameVersion(gameVersionText.getText().trim());
+        config.setDiscordLargeImageKey(Strings.emptyToNull(discordLargeImageKeyText.getText().trim()));
+        config.setDiscordSmallImageKey(Strings.emptyToNull(discordSmallImageKeyText.getText().trim()));
 
         LaunchModifier launchModifier = config.getLaunchModifier();
         FnPatternList userFiles = config.getUserFiles();

@@ -38,6 +38,8 @@ public class Manifest extends BaseManifest {
     private String librariesLocation;
     private String objectsLocation;
     private String gameVersion;
+    private String discordLargeImageKey;
+    private String discordSmallImageKey;
     @JsonProperty("launch")
     private LaunchModifier launchModifier;
     private List<Feature> features = new ArrayList<Feature>();
@@ -92,7 +94,21 @@ public class Manifest extends BaseManifest {
         }
     }
 
+    public void updateDiscordLargeImageKey(String discordLargeImageKey) {
+        if (discordLargeImageKey != null) {
+            setDiscordLargeImageKey(discordLargeImageKey);
+        }
+    }
+
+    public void updateDiscordSmallImageKey(String discordSmallImageKey) {
+        if (discordSmallImageKey != null) {
+            setDiscordSmallImageKey(discordSmallImageKey);
+        }
+    }
+
     public void update(Instance instance) {
         instance.setLaunchModifier(getLaunchModifier());
+        instance.setDiscordLargeImageKey(getDiscordLargeImageKey());
+        instance.setDiscordSmallImageKey(getDiscordSmallImageKey());
     }
 }
