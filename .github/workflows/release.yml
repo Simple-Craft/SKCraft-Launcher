@@ -1,0 +1,204 @@
+name: Release launcher
+
+# Pushing a vX.Y.Z tag builds the fancy launcher and, after approval in the
+# "production" environment, publishes it to players through BunnyCDN.
+# See docs/RELEASING.md.
+#
+# Needs, in the repository settings:
+#   variable BUNNY_STORAGE_URL       storage zone endpoint, e.g. https://ny.storage.bunnycdn.com/sgn-mc-modpacks
+#   secret   BUNNY_STORAGE_PASSWORD  the storage zone's FTP & API access password
+#
+# The public URLs (latest.json and the folder the jars go in) come from
+# selfUpdateUrl in launcher.properties, so they can't drift from what the
+# launcher actually reads.
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+# Never run two releases at once
+concurrency:
+  group: release-launcher
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  LAUNCHER_PROPERTIES: launcher/src/main/resources/com/skcraft/launcher/launcher.properties
+  BOOTSTRAP_PROPERTIES: launcher-bootstrap/src/main/resources/com/skcraft/launcher/bootstrap.properties
+
+jobs:
+  build:
+    name: Build and check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      jar: ${{ steps.meta.outputs.jar }}
+      update_url: ${{ steps.meta.outputs.update_url }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Read release metadata
+        id: meta
+        run: |
+          set -euo pipefail
+          version=$(./gradlew -q :launcher-fancy:properties | sed -n 's/^version: //p')
+          update_url=$(sed -n 's/^selfUpdateUrl=//p' "$LAUNCHER_PROPERTIES" | tr -d '\r')
+          bootstrap_url=$(sed -n 's/^latestUrl=//p' "$BOOTSTRAP_PROPERTIES" | tr -d '\r')
+
+          echo "Version: $version"
+          echo "Update URL: $update_url"
+
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match the version in build.gradle ($version). Tag v$version instead."
+            exit 1
+          fi
+          if [ "$update_url" != "$bootstrap_url" ]; then
+            echo "::error::selfUpdateUrl ($update_url) and the bootstrap's latestUrl ($bootstrap_url) differ."
+            exit 1
+          fi
+
+          {
+            echo "version=$version"
+            echo "jar=launcher-fancy-$version.jar"
+            echo "update_url=$update_url"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check the tag is on master
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+            echo "::error::$GITHUB_REF_NAME points to a commit that isn't on master. Merge first, then tag master."
+            exit 1
+          fi
+
+      - name: Check the version is newer than the live one
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          UPDATE_URL: ${{ steps.meta.outputs.update_url }}
+        run: .github/scripts/check-newer-version.sh "$UPDATE_URL" "$VERSION"
+
+      - name: Build and run tests
+        run: ./gradlew clean build --no-daemon
+
+      - name: Collect the launcher jar
+        env:
+          JAR: ${{ steps.meta.outputs.jar }}
+        run: |
+          set -euo pipefail
+          mkdir dist
+          cp "launcher-fancy/build/libs/$JAR" dist/
+          # Make sure it's the shadow jar with FlatLaf bundled, not the thin one
+          unzip -l "dist/$JAR" | grep -q 'com/formdev/flatlaf/' || { echo "::error::$JAR doesn't bundle FlatLaf"; exit 1; }
+          sha256sum "dist/$JAR"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-jar
+          path: dist/
+          retention-days: 30
+
+  deploy:
+    name: Publish to BunnyCDN
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: write   # to create the GitHub release
+
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      JAR: ${{ needs.build.outputs.jar }}
+      UPDATE_URL: ${{ needs.build.outputs.update_url }}
+      BUNNY_STORAGE_URL: ${{ vars.BUNNY_STORAGE_URL }}
+      BUNNY_STORAGE_PASSWORD: ${{ secrets.BUNNY_STORAGE_PASSWORD }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher-jar
+          path: dist
+
+      - name: Check configuration
+        run: |
+          [ -n "$BUNNY_STORAGE_URL" ] || { echo "::error::Set the BUNNY_STORAGE_URL repository variable."; exit 1; }
+          [ -n "$BUNNY_STORAGE_PASSWORD" ] || { echo "::error::Set the BUNNY_STORAGE_PASSWORD repository secret."; exit 1; }
+
+      # Again, in case another release went out while this one waited for approval
+      - name: Check the version is still newer than the live one
+        run: .github/scripts/check-newer-version.sh "$UPDATE_URL" "$VERSION"
+
+      - name: Work out paths
+        run: |
+          set -euo pipefail
+          cdn_dir=${UPDATE_URL%/*}            # https://host/sklauncher/launcher
+          storage_dir=${cdn_dir#https://*/}   # sklauncher/launcher
+          {
+            echo "JAR_URL=$cdn_dir/versions/$JAR"
+            echo "JAR_PATH=$storage_dir/versions/$JAR"
+            echo "LATEST_PATH=${UPDATE_URL#https://*/}"
+          } >> "$GITHUB_ENV"
+
+      - name: Upload the jar
+        run: |
+          .github/scripts/bunny-put.sh "dist/$JAR" "$JAR_PATH" application/java-archive
+          echo "Uploaded $JAR_PATH"
+
+      - name: Check the jar downloads from the CDN
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 5 --retry-delay 5 --retry-all-errors -o downloaded.jar "$JAR_URL"
+          expected=$(sha256sum "dist/$JAR" | cut -d' ' -f1)
+          actual=$(sha256sum downloaded.jar | cut -d' ' -f1)
+          if [ "$expected" != "$actual" ]; then
+            echo "::error::$JAR_URL doesn't match the built jar ($actual, expected $expected)"
+            exit 1
+          fi
+          echo "OK: $JAR_URL"
+
+      # This is the step that releases the version to players
+      - name: Point latest.json at the new jar
+        run: |
+          set -euo pipefail
+          jq -n --arg version "$VERSION" --arg url "$JAR_URL" '{version: $version, url: $url}' > latest.json
+          cat latest.json
+          .github/scripts/bunny-put.sh latest.json "$LATEST_PATH" application/json
+
+      - name: Check latest.json is live
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6; do
+            live=$(curl -fsS -H 'Cache-Control: no-cache' "$UPDATE_URL" | jq -r .version) || live=
+            if [ "$live" = "$VERSION" ]; then
+              echo "OK: $UPDATE_URL now lists $VERSION"
+              exit 0
+            fi
+            echo "Still serving '$live', retrying..."
+            sleep 10
+          done
+          echo "::error::$UPDATE_URL still doesn't list $VERSION. Purge it in the Bunny dashboard if it's cached."
+          exit 1
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "dist/$JAR" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "SGN Launcher $VERSION" \
+            --generate-notes \
+            --verify-tag

@@ -38,7 +38,54 @@ So **releasing a new version means uploading a new jar and pointing `latest.json
 The `.exe` only has to be rebuilt when the bootstrap itself changes (see
 [below](#when-the-exe-needs-rebuilding)).
 
-## Checklist
+## Releasing with GitHub Actions (normal way)
+
+The **Release launcher** workflow (`.github/workflows/release.yml`) does steps 3–8 of the
+manual checklist below. To release:
+
+1. Merge to `master` and bump the version in `build.gradle` (steps 1–2 below).
+2. Tag that commit on `master` and push the tag:
+
+   ```sh
+   git checkout master && git pull
+   git tag v1.3.1
+   git push origin v1.3.1
+   ```
+
+3. In the repository's **Actions** tab, open the *Release launcher* run. Once the build job
+   passes, **approve the deployment** to the `production` environment.
+4. When it finishes, start an existing install and check the update appears (step 7).
+
+The workflow:
+
+- **Build job (no secrets):** refuses the tag if it doesn't match `build.gradle`'s version,
+  if the commit isn't on `master`, if the version isn't newer than the live `latest.json`,
+  or if `selfUpdateUrl` and the bootstrap's `latestUrl` differ. Then it builds, runs the
+  tests, and checks the jar is the shadow jar.
+- **Deploy job (after approval):** checks the version is still newer, then uploads
+  `launcher-fancy-X.Y.Z.jar` to `versions/` and checks the CDN serves exactly that file.
+  Only after that does it replace `latest.json` and confirm the change is live. Finally it
+  creates a GitHub release with the jar attached.
+
+If a run fails before *Point latest.json at the new jar*, players are unaffected. Fix the
+problem and re-run the failed job, or delete the tag and push it again.
+
+### One-time setup
+
+In the repository's **Settings**:
+
+| Where | Name | Value |
+|---|---|---|
+| Secrets and variables → Actions → **Variables** | `BUNNY_STORAGE_URL` | `https://ny.storage.bunnycdn.com/sgn-mc-modpacks` |
+| Secrets and variables → Actions → **Secrets** | `BUNNY_STORAGE_PASSWORD` | Bunny dashboard → Storage → *sgn-mc-modpacks* → FTP & API Access → **Password** (not the read-only one, and not the account API key) |
+| Environments | `production` | Add yourself under **Required reviewers**, and under *Deployment branches and tags* allow only tags matching `v*.*.*` |
+
+The workflow reads the public URLs from `selfUpdateUrl` in `launcher.properties`, so the
+CDN folder layout is defined in one place.
+
+## Manual checklist
+
+Use this if GitHub Actions is unavailable, or to understand what the workflow does.
 
 ### 1. Get the code onto `master`
 
@@ -127,12 +174,16 @@ curl https://sgn-mc-modpacks.b-cdn.net/sklauncher/launcher/latest.json
 Start the launcher you already had installed. It should show the update button. Click
 it, restart, and confirm the window title shows the new version.
 
-### 8. Tag the release (optional but handy)
+### 8. Tag the release
 
 ```sh
 git tag vX.Y.Z
 git push origin vX.Y.Z
 ```
+
+Pushing the tag also starts the release workflow. Because `latest.json` already lists this
+version, the workflow stops at its version check without changing anything, so that
+failed run is expected.
 
 ## Rolling back
 
