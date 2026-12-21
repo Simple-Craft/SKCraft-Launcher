@@ -6,40 +6,82 @@ import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import com.skcraft.launcher.auth.microsoft.MicrosoftWebAuthorizer;
 import com.skcraft.launcher.auth.microsoft.MinecraftServicesAuthorizer;
 import com.skcraft.launcher.auth.microsoft.OauthResult;
+import com.skcraft.launcher.auth.microsoft.WamAuthorizer;
 import com.skcraft.launcher.auth.microsoft.XboxTokenAuthorizer;
 import com.skcraft.launcher.auth.microsoft.model.McAuthResponse;
 import com.skcraft.launcher.auth.microsoft.model.McProfileResponse;
 import com.skcraft.launcher.auth.microsoft.model.TokenResponse;
 import com.skcraft.launcher.auth.microsoft.model.XboxAuthorization;
 import com.skcraft.launcher.auth.skin.MinecraftSkinService;
+import com.skcraft.concurrency.SettableProgress;
 import com.skcraft.launcher.util.HttpRequest;
+import com.skcraft.launcher.util.SharedLocale;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.java.Log;
 
+import java.awt.*;
 import java.io.IOException;
 import java.net.URL;
 import java.util.Collections;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.logging.Level;
 
 import static com.skcraft.launcher.util.HttpRequest.url;
 
 @RequiredArgsConstructor
+@Log
 public class MicrosoftLoginService implements LoginService {
 	private static final URL MS_TOKEN_URL = url("https://login.live.com/oauth20_token.srf");
 
 	private final String clientId;
+	/** Native Windows sign-in, or {@code null} where it is unavailable. */
+	private final WamAuthorizer wamAuthorizer;
 
 	/**
-	 * Trigger a full login sequence with the Microsoft authenticator.
+	 * Whether {@link #login} will use the native Windows sign-in before the browser.
+	 */
+	public boolean isNativeLoginAvailable() {
+		return wamAuthorizer != null;
+	}
+
+	/**
+	 * Trigger a full login sequence with the Microsoft authenticator. On Windows this uses
+	 * the native account picker and falls back to the browser if that fails.
 	 *
+	 * @param parent window to parent the native account picker to
+	 * @param progress progress to update with the current status
 	 * @param oauthDone Callback called when OAuth is complete and automatic login is about to begin.
-	 * @return Valid {@link Session} instance representing the logged-in player.
+	 * @return Valid {@link Session} instance representing the logged-in player,
+	 *         or {@code null} if the user cancelled the native sign-in.
 	 * @throws IOException if any I/O error occurs.
 	 * @throws InterruptedException if the current thread is interrupted
 	 * @throws AuthenticationException if authentication fails in any way, this is thrown with a human-useful message.
 	 */
-	public Session login(Receiver oauthDone) throws IOException, InterruptedException, AuthenticationException {
+	public Session login(Window parent, SettableProgress progress, Receiver oauthDone)
+			throws IOException, InterruptedException, AuthenticationException {
+		if (wamAuthorizer != null) {
+			try {
+				WamAuthorizer.Result result = wamAuthorizer.login(parent);
+				if (result == null) {
+					return null;
+				}
+
+				oauthDone.tell();
+				Profile session = performLogin(result.getAccessToken(), null);
+				session.setWamAccountId(result.getHomeAccountId());
+				return session;
+			} catch (WamAuthorizer.WamException e) {
+				log.log(Level.WARNING, "Native Windows sign-in failed, falling back to the browser", e);
+				progress.set(SharedLocale.tr("login.microsoft.seeBrowser"), -1);
+			}
+		}
+
+		return loginWithBrowser(oauthDone);
+	}
+
+	private Session loginWithBrowser(Receiver oauthDone) throws IOException, InterruptedException, AuthenticationException {
 		MicrosoftWebAuthorizer authorizer = new MicrosoftWebAuthorizer(clientId);
 		OauthResult auth = authorizer.authorize();
 
@@ -64,6 +106,10 @@ public class MicrosoftLoginService implements LoginService {
 	@Override
 	public Session restore(SavedSession savedSession)
 			throws IOException, InterruptedException, AuthenticationException {
+		if (savedSession.getWamAccountId() != null) {
+			return restoreWithWam(savedSession);
+		}
+
 		TokenResponse response = exchangeToken(form -> {
 			form.add("grant_type", "refresh_token");
 			form.add("refresh_token", savedSession.getRefreshToken());
@@ -73,6 +119,35 @@ public class MicrosoftLoginService implements LoginService {
 		session.setRefreshToken(response.getRefreshToken());
 
 		return session;
+	}
+
+	private Session restoreWithWam(SavedSession savedSession)
+			throws IOException, InterruptedException, AuthenticationException {
+		if (wamAuthorizer == null) {
+			// Signed in natively before, but native sign-in is unavailable now: ask to sign in again
+			throw new AuthenticationException("Windows sign-in is unavailable", true);
+		}
+
+		WamAuthorizer.Result result;
+		try {
+			result = wamAuthorizer.refresh(savedSession.getWamAccountId());
+		} catch (WamAuthorizer.WamException e) {
+			log.log(Level.WARNING, "Could not refresh the Windows sign-in", e);
+			throw new AuthenticationException(e.getMessage(), true);
+		}
+
+		Profile session = performLogin(result.getAccessToken(), savedSession);
+		session.setWamAccountId(result.getHomeAccountId());
+		return session;
+	}
+
+	/**
+	 * Forget a natively signed-in account in Windows for this app. Failures are ignored.
+	 */
+	public void signOut(SavedSession savedSession) {
+		if (wamAuthorizer != null && savedSession.getWamAccountId() != null) {
+			wamAuthorizer.signOut(savedSession.getWamAccountId());
+		}
 	}
 
 	private TokenResponse exchangeToken(Consumer<HttpRequest.Form> formConsumer)
@@ -115,6 +190,7 @@ public class MicrosoftLoginService implements LoginService {
 		private final McProfileResponse profile;
 		private final Map<String, String> userProperties = Collections.emptyMap();
 		private String refreshToken;
+		private String wamAccountId;
 		private byte[] avatarImage;
 
 		@Override
@@ -156,6 +232,7 @@ public class MicrosoftLoginService implements LoginService {
 			savedSession.setUuid(getUuid());
 			savedSession.setAccessToken(getAccessToken());
 			savedSession.setRefreshToken(getRefreshToken());
+			savedSession.setWamAccountId(getWamAccountId());
 			savedSession.setAvatarImage(getAvatarImage());
 
 			return savedSession;

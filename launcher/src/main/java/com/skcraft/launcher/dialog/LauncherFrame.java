@@ -256,7 +256,7 @@ public class LauncherFrame extends JFrame {
                         public void actionPerformed(ActionEvent e) {
                             selected.setUpdatePending(true);
                             launch();
-                            instancesModel.update();
+                            updateInstancesKeepSelection();
                         }
                     });
                     popup.add(menuItem);
@@ -326,7 +326,7 @@ public class LauncherFrame extends JFrame {
             @Override
             public void run() {
                 launch();
-                instancesModel.update();
+                updateInstancesKeepSelection();
             }
         }, SwingExecutor.INSTANCE);
     }
@@ -354,9 +354,35 @@ public class LauncherFrame extends JFrame {
         configDialog.setVisible(true);
     }
 
+    /**
+     * Refresh the instance table without losing the selected instance. A refresh re-sorts
+     * the list and clears the table selection, which left Launch with no instance selected.
+     */
+    private void updateInstancesKeepSelection() {
+        int row = instancesTable.getSelectedRow();
+        Instance selected = row >= 0 && row < launcher.getInstances().size()
+                ? launcher.getInstances().get(row) : null;
+
+        instancesModel.update();
+
+        if (selected != null) {
+            for (int i = 0; i < launcher.getInstances().size(); i++) {
+                if (launcher.getInstances().get(i) == selected) {
+                    instancesTable.setRowSelectionInterval(i, i);
+                    break;
+                }
+            }
+        }
+    }
+
     private void launch() {
+        int row = instancesTable.getSelectedRow();
+        if (row < 0 || row >= launcher.getInstances().size()) {
+            return;
+        }
+
         boolean permitUpdate = updateCheck.isSelected();
-        Instance instance = launcher.getInstances().get(instancesTable.getSelectedRow());
+        Instance instance = launcher.getInstances().get(row);
 
         LaunchOptions options = new LaunchOptions.Builder()
                 .setInstance(instance)
@@ -380,7 +406,7 @@ public class LauncherFrame extends JFrame {
         public void instancesUpdated() {
             LauncherFrame frame = frameRef.get();
             if (frame != null) {
-                frame.instancesModel.update();
+                frame.updateInstancesKeepSelection();
             }
         }
 

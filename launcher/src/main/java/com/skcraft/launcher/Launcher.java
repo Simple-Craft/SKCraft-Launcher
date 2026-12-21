@@ -13,6 +13,7 @@ import com.google.common.base.Supplier;
 import com.google.common.util.concurrent.ListeningExecutorService;
 import com.google.common.util.concurrent.MoreExecutors;
 import com.skcraft.launcher.auth.*;
+import com.skcraft.launcher.auth.microsoft.WamAuthorizer;
 import com.skcraft.launcher.launch.LaunchSupervisor;
 import com.skcraft.launcher.model.minecraft.Library;
 import com.skcraft.launcher.model.minecraft.VersionManifest;
@@ -67,6 +68,8 @@ public final class Launcher {
     @Getter private final UpdateManager updateManager = new UpdateManager(this);
     @Getter private final InstanceTasks instanceTasks = new InstanceTasks(this);
     private final Environment env = Environment.getInstance();
+    private WamAuthorizer wamAuthorizer;
+    private boolean wamAuthorizerChecked;
 
     /**
      * Create a new launcher instance with the given base directory.
@@ -169,7 +172,23 @@ public final class Launcher {
      * @return the Microsoft (current) login service
      */
     public MicrosoftLoginService getMicrosoftLogin() {
-        return new MicrosoftLoginService(getProperties().getProperty("microsoftClientId"));
+        return new MicrosoftLoginService(getProperties().getProperty("microsoftClientId"), getWamAuthorizer());
+    }
+
+    /**
+     * Get the native Windows sign-in (WAM) authorizer, created on first use.
+     *
+     * @return the authorizer, or {@code null} if native sign-in is unavailable or disabled
+     *         with {@code -Dskcraft.disableNativeLogin=true}
+     */
+    public synchronized WamAuthorizer getWamAuthorizer() {
+        if (!wamAuthorizerChecked) {
+            wamAuthorizerChecked = true;
+            if (!Boolean.getBoolean("skcraft.disableNativeLogin")) {
+                wamAuthorizer = WamAuthorizer.createIfAvailable(getProperties().getProperty("microsoftClientId"));
+            }
+        }
+        return wamAuthorizer;
     }
 
     public LoginService getLoginService(UserType type) {
