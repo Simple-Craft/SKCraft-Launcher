@@ -162,17 +162,26 @@ public class AccountSelectDialog extends JDialog {
 		}
 		SettableProgress progress = new SettableProgress(status, -1);
 
-		ListenableFuture<?> future = launcher.getExecutor().submit(() -> {
-			Session newSession = loginService.login(this, progress, () ->
-					progress.set(SharedLocale.tr("login.loggingInStatus"), -1));
+		ListenableFuture<Session> future = launcher.getExecutor().submit(() ->
+				loginService.login(this, progress, () ->
+						progress.set(SharedLocale.tr("login.loggingInStatus"), -1)));
 
-			if (newSession != null) {
-				launcher.getAccounts().update(newSession.toSavedSession());
-				setResult(newSession);
+		// The account list is this dialog's Swing list model, so change it and close the dialog
+		// on the UI thread, not the login thread
+		Futures.addCallback(future, new FutureCallback<Session>() {
+			@Override
+			public void onSuccess(Session newSession) {
+				if (newSession != null) {
+					launcher.getAccounts().update(newSession.toSavedSession());
+					setResult(newSession);
+				}
 			}
 
-			return null;
-		});
+			@Override
+			public void onFailure(Throwable t) {
+				// Shown by the error dialog callback below
+			}
+		}, SwingExecutor.INSTANCE);
 
 		ProgressDialog.showProgress(this, future, progress,
 				SharedLocale.tr("login.loggingInTitle"), status);
