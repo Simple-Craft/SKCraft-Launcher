@@ -103,7 +103,7 @@ public class AccountSelectDialog extends JDialog {
 			}
 		});
 
-		addMicrosoftButton.addActionListener(ev -> attemptMicrosoftLogin(SharedLocale.tr("login.microsoft.seeBrowser")));
+		addMicrosoftButton.addActionListener(ev -> attemptMicrosoftLogin(null));
 
 		offlineButton.addActionListener(ev ->
 				setResult(new OfflineSession(launcher.getProperties().getProperty("offlinePlayerName"))));
@@ -114,7 +114,12 @@ public class AccountSelectDialog extends JDialog {
 						SharedLocale.tr("accounts.confirmForgetTitle"));
 
 				if (confirmed) {
-					launcher.getAccounts().remove(accountList.getSelectedValue());
+					SavedSession removed = accountList.getSelectedValue();
+					launcher.getAccounts().remove(removed);
+
+					if (removed.getWamAccountId() != null) {
+						launcher.getExecutor().submit(() -> launcher.getMicrosoftLogin().signOut(removed));
+					}
 				}
 			}
 		});
@@ -146,11 +151,19 @@ public class AccountSelectDialog extends JDialog {
 		dispose();
 	}
 
+	/**
+	 * @param status status to show while waiting, or {@code null} for the default
+	 */
 	private void attemptMicrosoftLogin(String status) {
+		MicrosoftLoginService loginService = launcher.getMicrosoftLogin();
+		if (status == null) {
+			status = SharedLocale.tr(loginService.isNativeLoginAvailable()
+					? "login.microsoft.seeWindows" : "login.microsoft.seeBrowser");
+		}
 		SettableProgress progress = new SettableProgress(status, -1);
 
 		ListenableFuture<?> future = launcher.getExecutor().submit(() -> {
-			Session newSession = launcher.getMicrosoftLogin().login(() ->
+			Session newSession = loginService.login(this, progress, () ->
 					progress.set(SharedLocale.tr("login.loggingInStatus"), -1));
 
 			if (newSession != null) {

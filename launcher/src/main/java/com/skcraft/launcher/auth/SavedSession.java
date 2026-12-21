@@ -15,6 +15,8 @@ public class SavedSession {
 	private String username;
 	private String accessToken;
 	private String refreshToken;
+	/** Home account ID in the Windows account broker (WAM), set for native sign-ins. */
+	private String wamAccountId;
 	private byte[] avatarImage;
 
 	@Override
