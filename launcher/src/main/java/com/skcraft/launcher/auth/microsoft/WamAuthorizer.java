@@ -13,6 +13,7 @@ import lombok.extern.java.Log;
 import org.apache.commons.lang.SystemUtils;
 
 import java.awt.*;
+import java.net.MalformedURLException;
 import java.net.URI;
 import java.util.Arrays;
 import java.util.Collections;
@@ -105,6 +106,10 @@ public class WamAuthorizer {
 				return null;
 			}
 			throw new WamException("Windows sign-in failed", e.getCause());
+		} catch (RuntimeException | LinkageError e) {
+			// msal4j can throw before the request starts (e.g. MsalClientException for bad
+			// parameters), and the native library can fail to link; treat both as a failed sign-in
+			throw new WamException("Windows sign-in failed", e);
 		}
 	}
 
@@ -118,7 +123,7 @@ public class WamAuthorizer {
 			return toResult(app.acquireTokenSilently(params).get());
 		} catch (ExecutionException e) {
 			throw new WamException("Windows silent sign-in failed", e.getCause());
-		} catch (Exception e) {
+		} catch (MalformedURLException | RuntimeException | LinkageError e) {
 			throw new WamException("Windows silent sign-in failed", e);
 		}
 	}
