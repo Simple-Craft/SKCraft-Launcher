@@ -129,6 +129,18 @@ public class PackageBuilder {
         collector.walk(dir);
     }
 
+    /**
+     * Add the files a dedicated server needs. URL override files are downloaded,
+     * but features (.info.json files) are not read: a server installs every file.
+     */
+    public void addServerFiles(File dir, File destDir) throws IOException {
+        logSection("Scanning for .url.txt files...");
+        new FileUrlScanner().walk(dir);
+
+        logSection("Adding server files to modpack...");
+        new ServerFileCollector(this.manifest, applicator, destDir).walk(dir);
+    }
+
     public void addLoaders(File dir, File librariesDir) {
         logSection("Checking for mod loaders to install...");
 
@@ -333,6 +345,17 @@ public class PackageBuilder {
         }
     }
 
+    /**
+     * Read the configuration for a server manifest: no launch flags and no features,
+     * and the server's own list of user files.
+     */
+    public void readServerConfig(File path) throws IOException {
+        BuilderConfig config = path != null ? read(path, BuilderConfig.class) : new BuilderConfig();
+        config.update(manifest);
+        manifest.setLaunchModifier(null);
+        config.registerServerProperties(applicator);
+    }
+
     public void readVersionManifest(File path) throws IOException, InterruptedException {
         logSection("Reading version manifest...");
 
@@ -438,9 +461,16 @@ public class PackageBuilder {
         PackageBuilder builder = new PackageBuilder(mapper, manifest);
         builder.setPrettyPrint(options.isPrettyPrinting());
 
+        // A server manifest only lists files: the server installs its own game and loader
+        boolean server = options.isServerSide();
+
         // From config
-        builder.readConfig(options.getConfigPath());
-        builder.readVersionManifest(options.getVersionManifestPath());
+        if (server) {
+            builder.readServerConfig(options.getConfigPath());
+        } else {
+            builder.readConfig(options.getConfigPath());
+            builder.readVersionManifest(options.getVersionManifestPath());
+        }
         builder.setBaseDir(options.getOutputPath());
 
         // From options
@@ -448,8 +478,13 @@ public class PackageBuilder {
         manifest.updateTitle(options.getTitle());
         manifest.updateGameVersion(options.getGameVersion());
         manifest.setVersion(options.getVersion());
-        manifest.setLibrariesLocation(options.getLibrariesLocation());
+        if (!server) {
+            manifest.setLibrariesLocation(options.getLibrariesLocation());
+        }
         manifest.setObjectsLocation(options.getObjectsLocation());
+
+        // The published manifest this build replaces, read before it is overwritten
+        Manifest previousManifest = readPackedManifest(options.getManifestPath());
 
         boolean packing = !options.isLooseObjects();
         File objectsDir = options.getObjectsDir();
@@ -464,15 +499,20 @@ public class PackageBuilder {
         builder.setObjectsDir(objectsDir);
 
         try {
-            builder.scan(options.getFilesDir());
-            builder.addFiles(options.getFilesDir(), objectsDir);
-            builder.addLoaders(options.getLoadersDir(), options.getLibrariesDir());
-            builder.downloadLibraries(options.getLibrariesDir());
+            if (server) {
+                builder.addServerFiles(options.getFilesDir(), objectsDir);
+            } else {
+                builder.scan(options.getFilesDir());
+                builder.addFiles(options.getFilesDir(), objectsDir);
+                builder.addLoaders(options.getLoadersDir(), options.getLibrariesDir());
+                builder.downloadLibraries(options.getLibrariesDir());
+            }
 
             PackResult packResult = null;
             if (packing) {
                 packResult = builder.packObjects(options.getPacksDir(), objectsDir, options.isRepack(),
-                        findOtherManifests(options.getManifestPath()));
+                        findOtherManifests(options.getManifestPath()), previousManifest,
+                        server ? "-server" : "");
             }
 
             builder.writeManifest(options.getManifestPath());
@@ -504,14 +544,33 @@ public class PackageBuilder {
      */
     public PackResult packObjects(File packsDir, File objectsDir, boolean repack,
                                   Collection<Manifest> otherManifests) throws IOException {
+        return packObjects(packsDir, objectsDir, repack, otherManifests, null, "");
+    }
+
+    /**
+     * Store the manifest's objects in pack files.
+     *
+     * @param packsDir the directory of pack files and the pack index
+     * @param objectsDir the directory the loose objects were written to
+     * @param repack true to put every object in one new pack
+     * @param otherManifests the other published manifests that share the pack files
+     * @param previousManifest the published manifest this build replaces, or null
+     * @param nameSuffix added to the modpack name in the name of a new pack file
+     * @return what was packed
+     * @throws IOException on I/O error
+     */
+    public PackResult packObjects(File packsDir, File objectsDir, boolean repack,
+                                  Collection<Manifest> otherManifests, Manifest previousManifest,
+                                  String nameSuffix) throws IOException {
         logSection("Packing objects...");
 
         ObjectPacker packer = new ObjectPacker(packsDir, mapper);
         packer.setRepack(repack);
         packer.setOtherManifests(otherManifests);
+        packer.setPreviousManifest(previousManifest);
         packer.loadIndex();
 
-        String packName = Strings.nullToEmpty(manifest.getName());
+        String packName = Strings.nullToEmpty(manifest.getName()) + Strings.nullToEmpty(nameSuffix);
         if (manifest.getVersion() != null) {
             packName += "-" + manifest.getVersion();
         }
@@ -533,25 +592,43 @@ public class PackageBuilder {
         File[] files = dir != null ? dir.listFiles() : null;
         if (files == null) return manifests;
 
-        ObjectMapper reader = new ObjectMapper()
-                .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-
         for (File file : files) {
             if (!file.isFile() || !file.getName().endsWith(".json")) continue;
             if (file.getAbsoluteFile().equals(manifestPath.getAbsoluteFile())) continue;
 
-            try {
-                Manifest other = reader.readValue(file, Manifest.class);
-                if (other.getObjectIndex() != null && !other.getObjectIndex().isEmpty()) {
-                    log.info("Keeping the objects used by " + file.getName() + " in the pack index");
-                    manifests.add(other);
-                }
-            } catch (Exception e) {
-                // Not a manifest (such as packages.json)
+            Manifest other = readPackedManifest(file);
+            if (other != null) {
+                log.info("Keeping the objects used by " + file.getName() + " in the pack index");
+                manifests.add(other);
             }
         }
 
         return manifests;
+    }
+
+    /**
+     * Read a manifest that uses pack files.
+     *
+     * @param file the file
+     * @return the manifest, or null if the file is missing, is not a manifest (such as
+     *         packages.json) or has no packed objects
+     */
+    static Manifest readPackedManifest(File file) {
+        if (file == null || !file.isFile()) return null;
+
+        ObjectMapper reader = new ObjectMapper()
+                .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+
+        try {
+            Manifest manifest = reader.readValue(file, Manifest.class);
+            if (manifest != null && manifest.getObjectIndex() != null && !manifest.getObjectIndex().isEmpty()) {
+                return manifest;
+            }
+        } catch (Exception e) {
+            // Not a manifest
+        }
+
+        return null;
     }
 
     private static void logUploadInstructions(BuilderOptions options, PackResult result) {

@@ -6,7 +6,9 @@
 
 package com.skcraft.launcher.builder;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Lists;
 import com.skcraft.launcher.model.modpack.LaunchModifier;
 import com.skcraft.launcher.model.modpack.Manifest;
@@ -27,6 +29,17 @@ public class BuilderConfig {
     private LaunchModifier launchModifier = new LaunchModifier();
     private List<FeaturePattern> features = Lists.newArrayList();
     private FnPatternList userFiles = new FnPatternList();
+    /**
+     * Files that a server manifest only installs when they are missing, so that
+     * changes made on the server are kept. Null means {@link #DEFAULT_SERVER_USER_FILES}.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private FnPatternList serverUserFiles;
+
+    /** Files a server owner is expected to edit, or that the server writes itself. */
+    public static final List<String> DEFAULT_SERVER_USER_FILES = ImmutableList.of(
+            "server.properties", "eula.txt", "ops.json", "whitelist.json",
+            "banned-players.json", "banned-ips.json", "usercache.json");
 
     public void setLaunchModifier(LaunchModifier launchModifier) {
         this.launchModifier = launchModifier != null ? launchModifier : new LaunchModifier();
@@ -57,6 +70,20 @@ public class BuilderConfig {
         }
 
         applicator.setUserFiles(userFiles);
+    }
+
+    /**
+     * Set up the applicator for a server manifest: a server installs every file, so
+     * features are left out, and its own list of user files is used.
+     */
+    public void registerServerProperties(PropertiesApplicator applicator) {
+        FnPatternList patterns = serverUserFiles;
+        if (patterns == null) {
+            patterns = new FnPatternList();
+            patterns.setInclude(Lists.newArrayList(DEFAULT_SERVER_USER_FILES));
+        }
+
+        applicator.setUserFiles(patterns);
     }
 
 }
