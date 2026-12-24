@@ -1,0 +1,181 @@
+# Modpacks
+
+This repository holds the modpacks of the SGN Launcher. A change to a modpack is a
+pull request. When it is merged, GitHub builds the modpack and publishes it:
+players get the new version the next time they open the launcher, and the game
+server gets it the next time it starts.
+
+No mod jars are stored here. Each mod is a small text file that says where to
+download it and what its hash is. The files are in [packwiz](https://packwiz.infra.link/)
+format, and packwiz is the tool for adding, updating and removing mods.
+
+```
+packs/
+  <pack name>/            one folder per modpack; the folder name is the pack's name in URLs
+    pack.toml             name, version, Minecraft version, mod loader version
+    index.toml            packwiz's own list of the files; it keeps this up to date
+    modpack.json          launcher settings: title, memory flags, files that players may change
+    mods/*.pw.toml        one file per mod
+    config/, kubejs/ ...  every other file is put in the game folder as it is
+    _CLIENT/              files that only players get
+    _SERVER/              files that only the server gets
+listing.json              which modpacks the launcher shows, and in what order
+config.json               where to publish, and which version of the build tool to use
+scripts/packs.py          builds and publishes; the workflows in .github/workflows run it
+```
+
+## Changing a modpack
+
+You need [packwiz](https://packwiz.infra.link/installation/) and git. Run packwiz
+inside the pack's folder.
+
+```sh
+git switch -c add-sodium
+cd packs/<pack name>
+
+packwiz modrinth add sodium          # add a mod from Modrinth
+packwiz curseforge add jei           # add a mod from CurseForge
+packwiz update sodium                # update one mod
+packwiz update --all                 # update every mod
+packwiz remove sodium                # remove a mod
+```
+
+To change a config, edit or add the file. Then commit, push and open a pull
+request.
+
+The **Check packs** workflow builds the pull request and writes a summary: the
+files that are added, changed and removed, and how much players and the server
+have to download. Read it before merging. Merging to `main` publishes.
+
+To take a change back, revert its commit. That publishes the older files again.
+
+### Which side a mod is for
+
+In a mod's `.pw.toml`:
+
+```toml
+side = "both"     # players and the server (the default)
+side = "client"   # players only: shaders, minimaps, menus
+side = "server"   # the server only
+```
+
+`packwiz modrinth add` fills this in from Modrinth, which is not always right.
+`packwiz curseforge add` always writes `both`. Check the side of every mod you add:
+a client-only mod on the server can stop it from starting.
+
+A file that is not a mod is for one side when it is in a `_CLIENT` or `_SERVER`
+folder. The folder itself is left out: `config/_SERVER/chunks.cfg` becomes
+`config/chunks.cfg` on the server.
+
+### Optional mods
+
+```toml
+[option]
+optional = true
+default = false
+description = "Fancy lighting. Needs a good graphics card."
+```
+
+The launcher shows optional mods as checkboxes when the modpack is installed.
+
+### Mods that can't be downloaded
+
+Some CurseForge authors don't let other programs download their mod, and some
+jars have no mod page at all. The build then stops with an error that names the
+file. A maintainer who has the storage password uploads the jar once:
+
+```sh
+# A CurseForge mod that the build could not download: use the path from the error
+python3 scripts/packs.py vendor ~/Downloads/some-mod-1.0.jar <hash>/some-mod-1.0.jar
+
+# A jar with no mod page: put it in the pack where it belongs, then
+python3 scripts/packs.py vendor packs/<pack name>/mods/own-mod.jar
+```
+
+The second form writes the `.pw.toml` and deletes the jar. In a `_CLIENT` or
+`_SERVER` folder the mod stays for that side only.
+
+### Nothing in here is private
+
+Everything in a pack folder, the `_SERVER` files included, can be downloaded by
+anyone who knows the URL. Never commit an RCON password, a database password, a
+token or a webhook URL. Set those on the server itself, in a file the pack
+doesn't have, or in `server.properties` (the server keeps its own copy of that
+file, see below).
+
+## What the server does with it
+
+The server runs `launcher-server-sync` before it starts. It installs the files
+of `<pack name>-server.json`, and deletes the files that an older version of the
+pack installed and the new one no longer has. It never touches anything else:
+worlds, logs, and mods or configs that the owner added.
+
+- A file that the owner changed on the server is kept until the pack itself
+  changes that file.
+- `server.properties`, `eula.txt`, `ops.json`, `whitelist.json` and the ban lists
+  are only written when they are missing. Add `"serverUserFiles": {"include":
+  [...], "exclude": []}` to `modpack.json` to choose other files.
+- `_SERVER/variables.txt` is ServerPackCreator's file that tells its start
+  scripts which mod loader to install. The build fills in `MINECRAFT_VERSION`,
+  `MODLOADER` and `MODLOADER_VERSION` from `pack.toml`, so they can't drift.
+
+Setting a server up is described in `docs/PACKS.md` of the launcher repository.
+
+## Adding a modpack
+
+Import it with the launcher's build tool, which looks every jar up on Modrinth
+and writes the `.pw.toml` files. `docs/PACKS.md` of the launcher repository has
+the steps, also for packs made with ServerPackCreator. Then add the pack to
+`listing.json`:
+
+```json
+{
+  "packages": [
+    { "location": "<pack name>.json", "priority": 1 }
+  ]
+}
+```
+
+A higher priority is higher in the launcher's list. A pack that is not listed is
+still built and published, but the launcher doesn't show it.
+
+## Building on your own computer
+
+Needs Python 3.11 or newer and Java.
+
+```sh
+python3 scripts/packs.py build          # every pack, or name the packs to build
+python3 scripts/packs.py summary        # what would change for players and the server
+```
+
+This uploads nothing. The result is in `build/`. `build/materialized/<pack name>`
+is a normal modpack folder for the launcher's Creator Tools: open it with **Add
+Existing Pack** and press **Test** to start the game with it.
+
+## Setting this repository up
+
+Once, by a maintainer:
+
+1. In `config.json`, set `tools.version` to a launcher release that has the
+   modpack tools, and `tools.sha256.launcher-builder` to the hash of
+   `launcher-builder-<version>.jar` in that release's `SHA256SUMS.txt`.
+2. In the repository settings, make an environment called `production` that only
+   the `main` branch can use, with the variable `BUNNY_STORAGE_URL` (for example
+   `https://ny.storage.bunnycdn.com/sgn-mc-modpacks`) and the secret
+   `BUNNY_STORAGE_PASSWORD`. They are the same as in the launcher repository.
+3. If any pack has CurseForge mods, add the repository secret
+   `CURSEFORGE_API_KEY` (from <https://console.curseforge.com/>).
+4. Protect `main`: require a pull request and the **Build** check.
+
+To try a publish without touching what players use, run the **Publish packs**
+workflow by hand and give it another folder, such as `sklauncher-test`.
+
+From then on, publish only through this repository. A manifest that is uploaded
+by hand, from Creator Tools, is replaced by the next publish.
+
+## Cleaning up
+
+Old versions leave pack files on the CDN that nothing uses anymore. The **Clean
+up pack files** workflow lists them, and deletes them when its checkbox is on.
+It keeps every pack file that a manifest still uses, and every file that changed
+in the last two weeks.

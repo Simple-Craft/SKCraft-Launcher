@@ -1,0 +1,5 @@
+# Mods are never stored here: each one is a .pw.toml file that says where to download it
+*.jar
+
+# What scripts/packs.py builds and downloads
+/build/

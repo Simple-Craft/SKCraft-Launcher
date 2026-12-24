@@ -4,6 +4,10 @@ name: Release launcher
 # "production" environment, publishes it to players through BunnyCDN.
 # See docs/RELEASING.md.
 #
+# The GitHub release also gets the two tools that the modpack repository and
+# the game servers download: launcher-builder and launcher-server-sync.
+# See docs/PACKS.md.
+#
 # Needs, in the "production" environment's settings (alongside its required
 # reviewers and its v*.*.* tag rule):
 #   variable BUNNY_STORAGE_URL       storage zone endpoint, e.g. https://ny.storage.bunnycdn.com/sgn-mc-modpacks
@@ -104,6 +108,22 @@ jobs:
           unzip -l "dist/$JAR" | grep -q 'com/formdev/flatlaf/' || { echo "::error::$JAR doesn't bundle FlatLaf"; exit 1; }
           sha256sum "dist/$JAR"
 
+      # These only go on the GitHub release, not to players
+      - name: Collect the modpack tools
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          for tool in launcher-builder launcher-server-sync; do
+            jar="$tool-$VERSION.jar"
+            cp "$tool/build/libs/$jar" dist/
+            # Make sure it's the shadow jar, which runs on its own. The list goes to a file first:
+            # grep -q on a pipe stops reading early, which can fail the pipe.
+            unzip -l "dist/$jar" > "$RUNNER_TEMP/jar-contents.txt"
+            grep -q 'com/fasterxml/jackson/' "$RUNNER_TEMP/jar-contents.txt" || { echo "::error::$jar doesn't bundle its libraries"; exit 1; }
+          done
+          (cd dist && sha256sum launcher-builder-*.jar launcher-server-sync-*.jar | tee SHA256SUMS.txt)
+
       - uses: actions/upload-artifact@v4
         with:
           name: launcher-jar
@@ -199,6 +219,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" "dist/$JAR" \
+            "dist/launcher-builder-$VERSION.jar" "dist/launcher-server-sync-$VERSION.jar" dist/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" \
             --title "SGN Launcher $VERSION" \
             --generate-notes \

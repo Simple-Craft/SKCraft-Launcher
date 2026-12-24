@@ -1,0 +1,36 @@
+name: Clean up pack files
+
+# Lists the pack files on the CDN that no manifest uses anymore and that are
+# older than two weeks. It only deletes them when asked to.
+
+on:
+  workflow_dispatch:
+    inputs:
+      delete:
+        description: Delete the unused pack files. Off, they are only listed.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clean-up-packs
+  cancel-in-progress: false
+
+jobs:
+  clean:
+    name: Clean up
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+
+    env:
+      BUNNY_STORAGE_URL: ${{ vars.BUNNY_STORAGE_URL }}
+      BUNNY_STORAGE_PASSWORD: ${{ secrets.BUNNY_STORAGE_PASSWORD }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clean up
+        run: python3 scripts/packs.py gc ${{ inputs.delete && '--delete' || '' }}

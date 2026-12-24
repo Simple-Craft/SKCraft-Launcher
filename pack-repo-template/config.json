@@ -1,0 +1,11 @@
+{
+  "cdnHost": "https://sgn-mc-modpacks.b-cdn.net",
+  "prefix": "sklauncher",
+  "tools": {
+    "repository": "Simple-Craft/SKCraft-Launcher",
+    "version": "",
+    "sha256": {
+      "launcher-builder": ""
+    }
+  }
+}

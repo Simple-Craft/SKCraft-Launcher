@@ -1,0 +1,94 @@
+name: Publish packs
+
+# Builds every modpack and publishes what changed to BunnyCDN. Players get it
+# the next time they open the launcher, the server the next time it starts.
+#
+# Needs an environment called "production", limited to the main branch, with:
+#   variable BUNNY_STORAGE_URL       storage zone endpoint, e.g. https://ny.storage.bunnycdn.com/sgn-mc-modpacks
+#   secret   BUNNY_STORAGE_PASSWORD  the storage zone's FTP & API access password
+# and optionally the repository secret CURSEFORGE_API_KEY.
+
+on:
+  push:
+    branches: [main]
+    paths: ['packs/**', 'listing.json', 'config.json']
+  workflow_dispatch:
+    inputs:
+      prefix:
+        description: Folder on the CDN to publish to instead of the live one, to test (for example sklauncher-test)
+        required: false
+        type: string
+
+# One publish at a time: each one builds on what the one before it published
+concurrency:
+  group: publish-packs
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PACKS_PREFIX: ${{ inputs.prefix }}
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build/cache
+            build/tools
+          key: packs-${{ hashFiles('packs/**/*.pw.toml', 'packs/*/pack.toml', 'config.json') }}
+          restore-keys: packs-
+
+      - name: Build
+        env:
+          CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+        run: python3 scripts/packs.py build
+
+      - name: Report
+        run: python3 scripts/packs.py summary
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build
+          path: |
+            build/out
+            build/live
+          retention-days: 3
+          if-no-files-found: error
+
+  publish:
+    name: Publish to BunnyCDN
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+
+    env:
+      BUNNY_STORAGE_URL: ${{ vars.BUNNY_STORAGE_URL }}
+      BUNNY_STORAGE_PASSWORD: ${{ secrets.BUNNY_STORAGE_PASSWORD }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: build
+          path: build
+
+      # Uploads in the order that never leaves a manifest pointing at a missing file:
+      # libraries and pack files, then the manifests, then packages.json
+      - name: Publish
+        run: python3 scripts/packs.py publish
