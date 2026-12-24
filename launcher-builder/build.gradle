@@ -12,6 +12,8 @@ application {
 dependencies {
     api project(':launcher')
     implementation 'org.apache.commons:commons-compress:1.21'
+    // Reads packwiz pack.toml and .pw.toml files; same version as the launcher's Jackson
+    implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-toml:2.13.2'
 
     testImplementation testFixtures(project(':launcher'))
 }
