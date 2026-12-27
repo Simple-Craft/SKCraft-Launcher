@@ -81,6 +81,12 @@ out, the opposite of a player's manifest. It has no loader and no libraries, and
 it has no choices: an optional mod that is for both sides is always installed on
 the server.
 
+Use Modrinth for a mod that is on both sites: every Modrinth file can be downloaded by a
+program. `ModrinthCheck` finds the CurseForge mods of a pack that Modrinth has too. Moving
+one with the exact same file changes nothing for players. For the others it lists projects
+with the same name, which can be another mod or another version, so look at each one before
+moving it with `--switch`. Players and servers then download the new file.
+
 ## Setting up the modpack repository
 
 1. Release a launcher version that has these tools (see [RELEASING.md](RELEASING.md)).
@@ -245,6 +251,9 @@ java -cp builder.jar com.skcraft.launcher.builder.packwiz.PackwizMaterializer \
 # The manifests. With no packs/index.json in the output folder, the manifests in it say what is already packed.
 java -jar builder.jar --version <version> --input build/<name> --output out --manifest-dest out/<name>.json [--libraries-cache <folder>]
 java -jar builder.jar --version <version> --input build/<name> --output out --manifest-dest out/<name>-server.json --side server
+
+# The CurseForge mods that Modrinth has too. --apply moves the ones with the exact same file, --switch another one
+java -cp builder.jar com.skcraft.launcher.builder.packwiz.ModrinthCheck --pack packs/<name> [--apply] [--switch <mod>]
 
 # packages.json from a list of manifests
 java -cp builder.jar com.skcraft.launcher.builder.PackageListingBuilder \
