@@ -44,6 +44,10 @@ import static com.skcraft.launcher.util.SharedLocale.tr;
 public class HttpDownloader implements Downloader {
 
     private static final Pattern CONTENT_RANGE = Pattern.compile("bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)");
+    /** The Content-Range of a 416, which gives the length of the file. */
+    private static final Pattern CONTENT_RANGE_UNSATISFIED = Pattern.compile("bytes\\s+\\*/(\\d+)");
+    /** How many failed downloads the error of {@link #execute()} names. */
+    private static final int LISTED_FAILURES = 5;
 
     private final Random random = new Random();
     private final HashFunction hf = Hashing.sha1();
@@ -200,7 +204,7 @@ public class HttpDownloader implements Downloader {
 
             synchronized (this) {
                 if (failed.size() > 0) {
-                    throw new IOException(failed.size() + " download(s) could not be completed");
+                    throw new IOException(describeFailures(failed));
                 }
             }
         } finally {
@@ -253,6 +257,8 @@ public class HttpDownloader implements Downloader {
         @Getter protected final long size;
         @Getter protected final String name;
 
+        private IOException failure;
+
         protected DownloadJob(long size, String name) {
             this.size = size;
             this.name = name;
@@ -271,8 +277,11 @@ public class HttpDownloader implements Downloader {
                     downloaded += size;
                 }
             } catch (IOException e) {
-                log.log(Level.WARNING, "Download of " + name + " failed", e);
+                // The message says what went wrong. The stack trace only helps a developer.
+                log.warning("Download of " + name + " failed: " + describe(e));
+                log.log(Level.FINE, "Download of " + name + " failed", e);
                 synchronized (HttpDownloader.this) {
+                    failure = e;
                     failed.add(this);
                 }
             } catch (InterruptedException e) {
@@ -286,6 +295,13 @@ public class HttpDownloader implements Downloader {
         }
 
         protected abstract void download() throws IOException, InterruptedException;
+
+        /** Why this download failed, or null. */
+        IOException getFailure() {
+            synchronized (HttpDownloader.this) {
+                return failure;
+            }
+        }
 
         @Override
         public String getStatus() {
@@ -425,9 +441,14 @@ public class HttpDownloader implements Downloader {
                 try {
                     fetch(start, end, remaining);
                     return;
+                } catch (IncompleteFileException e) {
+                    // Asking again gets the same answer until the file on the server is fixed
+                    throw e;
                 } catch (IOException e) {
-                    log.log(Level.WARNING, "Failed to download bytes " + start + "-" + (end - 1) +
-                            " of " + range.getPackUrl(), e);
+                    boolean again = trial + 1 < tryCount;
+                    log.warning("Failed to download bytes " + start + "-" + (end - 1) + " of " +
+                            range.getPackUrl() + ": " + describe(e) + (again ? ". Trying again." : ""));
+                    log.log(Level.FINE, "Failed to download bytes " + start + "-" + (end - 1), e);
                     lastException = e;
                 }
             }
@@ -463,6 +484,8 @@ public class HttpDownloader implements Downloader {
                             ", reading the file from the start");
                     streamStart = 0;
                     attemptLength = end;
+                } else if (code == 416) {
+                    throw incompleteFile(request.getHeaderField("Content-Range"), end);
                 } else {
                     throw new IOException("Did not get expected response code, got " + code + " for " +
                             range.getPackUrl());
@@ -472,6 +495,20 @@ public class HttpDownloader implements Downloader {
             } finally {
                 request.close();
             }
+        }
+
+        /**
+         * A 416 means the range starts past the end of the file. The pack file on the server is
+         * shorter than the manifest says, which happens when an upload of it stopped partway.
+         */
+        private IOException incompleteFile(String contentRange, long end) {
+            Matcher m = CONTENT_RANGE_UNSATISFIED.matcher(Strings.nullToEmpty(contentRange).trim());
+            if (!m.matches()) {
+                return new IOException("The server refused the byte range (HTTP 416) for " + range.getPackUrl());
+            }
+            return new IncompleteFileException(range.getPackUrl() + " is only " + m.group(1) + " bytes on the " +
+                    "server, but the modpack needs its bytes up to " + end + ". The file on the server is " +
+                    "incomplete: upload it again, then purge it from the CDN's cache.");
         }
 
         @Override
@@ -521,6 +558,46 @@ public class HttpDownloader implements Downloader {
             return name != null ? name : range.getSlices().get(0).getHash();
         }
         return tr("downloader.packedObjects", range.getSlices().size());
+    }
+
+    /**
+     * A file on the server that is shorter than it should be. Retrying doesn't help.
+     */
+    static class IncompleteFileException extends IOException {
+        IncompleteFileException(String message) {
+            super(message);
+        }
+    }
+
+    /** The message of an exception and of what caused it, without repeating a message. */
+    static String describe(Throwable e) {
+        StringBuilder text = new StringBuilder();
+        String last = null;
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            String message = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+            if (last != null && last.contains(message)) continue;
+            if (text.length() > 0) text.append(": ");
+            text.append(message);
+            last = message;
+        }
+        return text.toString();
+    }
+
+    private static String describeFailures(List<DownloadJob> failed) {
+        StringBuilder text = new StringBuilder(failed.size() + " download(s) could not be completed");
+        int listed = 0;
+        for (DownloadJob job : failed) {
+            if (listed++ == LISTED_FAILURES) {
+                text.append("\n  ... and ").append(failed.size() - LISTED_FAILURES).append(" more");
+                break;
+            }
+            IOException failure = job.getFailure();
+            text.append("\n  ").append(job.name);
+            if (failure != null) {
+                text.append(": ").append(describe(failure));
+            }
+        }
+        return text.toString();
     }
 
     static long parseContentRangeStart(String header) throws IOException {

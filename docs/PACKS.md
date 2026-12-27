@@ -214,6 +214,12 @@ What it does on each start:
 - If the CDN can't be reached and the server was synced before, it says so and
   exits with 0, so the server starts with the files it has. On a server that was
   never synced, or with `--strict`, it exits with 1 and the server doesn't start.
+- A failure ends with a banner between lines of `=`, such as
+  `MODPACK UPDATE FAILED: THE SERVER WILL NOT START`, with what went wrong and
+  which files it couldn't download. With `&&` in the startup command, the panel
+  then shows the server as offline: scroll up to the banner. A pack file that is
+  shorter on the CDN than the manifest says is named as incomplete, and isn't
+  asked for again.
 
 **The mod loader.** The sync installs files; it doesn't install Forge, NeoForge,
 Fabric or Quilt. ServerPackCreator's `start.sh` does, from `variables.txt`. Keep
@@ -259,7 +265,9 @@ not change keeps its published manifest and version.
 
 Not yet tried against the real services, only against stand-ins on one computer:
 
-- The three workflows have not run on GitHub yet.
+- The **Check downloads** workflow, and the check before a publish, have not run
+  on GitHub yet. They read the storage zone's file list for `Length` and
+  `Checksum`, the same list as the clean-up.
 - The upload and the clean-up against BunnyCDN itself. The upload uses the same
   request as the launcher release. The clean-up reads the storage zone's file
   list, and the shape of that list was not checked against Bunny: run it without
