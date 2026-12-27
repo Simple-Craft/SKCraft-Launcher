@@ -148,12 +148,14 @@ python3 scripts/packs.py build          # every pack, or name the packs to build
 python3 scripts/packs.py summary        # what would change for players and the server
 ```
 
-This uploads nothing. The result is in `build/`. `build/materialized/<pack name>`
-is a normal modpack folder for the launcher's Creator Tools: open it with **Add
-Existing Pack** and press **Test** to start the game with it. Add that folder,
-not `packs/<pack name>`: Creator Tools can't read a pack that has `.pw.toml`
-files in place of jars. The build writes the folder again each time, so change
-the pack in `packs/` and build again.
+This uploads nothing. The result is in `build/`.
+
+To play the pack before it is published, open this repository as a workspace in
+the launcher's Creator Tools, add `packs/<pack name>` with **Add Existing Pack**
+and press **Test**. Creator Tools downloads the mods into `.modpacks/`, which git
+ignores, and never adds files to the pack folder. It needs no CurseForge key for
+mods that are already published: it gets those from the published pack. Its
+**Build** only checks that the pack builds, so don't upload the result.
 
 The workflows build with `--skip-published`: a mod that a published pack file already
 has is not downloaded, which makes the build much shorter. The manifests and pack files

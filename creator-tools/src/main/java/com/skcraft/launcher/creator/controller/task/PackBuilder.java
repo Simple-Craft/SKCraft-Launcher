@@ -70,7 +70,7 @@ public class PackBuilder implements Callable<PackBuilder>, ProgressObservable {
         args.add("--manifest-dest");
         args.add(getManifestFile().getAbsolutePath());
         args.add("-i");
-        args.add(pack.getDirectory().getAbsolutePath());
+        args.add(pack.getProjectDir().getAbsolutePath());
         args.add("-o");
         args.add(outputDir.getAbsolutePath());
         if (repack) {
@@ -89,6 +89,12 @@ public class PackBuilder implements Callable<PackBuilder>, ProgressObservable {
      * @return a message listing the files to upload for this build
      */
     public String getUploadSummary() {
+        if (pack.isPackwiz()) {
+            return "The pack builds without problems. The files are in:\n" + outputDir.getAbsolutePath() +
+                    "\n\nDon't upload them. This pack is published from GitHub: commit your changes, for example\n" +
+                    "with GitHub Desktop, and open a pull request. Players get them once it is merged.";
+        }
+
         StringBuilder message = new StringBuilder("Successfully generated the package files.\n\nUpload these files:\n");
         if (packResult != null && packResult.getPackFile() != null) {
             message.append("  \u2022 ").append(relative(packResult.getPackFile())).append(" (")

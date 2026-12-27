@@ -28,7 +28,7 @@ public class ProblemChecker implements Callable<List<Problem>>, ProgressObservab
     public List<Problem> call() throws Exception {
         List<Problem> problems = Lists.newArrayList();
 
-        File packDir = pack.getDirectory();
+        File packDir = pack.getProjectDir();
         File srcDir = pack.getSourceDir();
 
         File loadersDir = new File(packDir, BuilderOptions.DEFAULT_LOADERS_DIRNAME);
