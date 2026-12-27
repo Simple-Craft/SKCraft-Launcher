@@ -58,6 +58,7 @@ BUILDER = "com.skcraft.launcher.builder.PackageBuilder"
 LISTING_BUILDER = "com.skcraft.launcher.builder.PackageListingBuilder"
 
 LISTING = "packages.json"
+LOCAL = "local"  # in the version of a build of files that are not what a commit holds
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 IN_ACTIONS = os.environ.get("GITHUB_ACTIONS") == "true"
 NO_CACHE = {"Cache-Control": "no-cache"}
@@ -134,19 +135,45 @@ def pack_ids():
     return ids
 
 
+def git(*args):
+    """What a git command prints in this repository, or None if it fails or this is not a repository."""
+    try:
+        done = subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return done.stdout.decode("utf-8", "replace").strip()
+
+
+def fingerprint(folder):
+    """A short hash of the files in a folder: of their paths and of what is in them."""
+    files = {p.relative_to(folder).as_posix(): p for p in folder.rglob("*") if p.is_file()}
+    h = hashlib.sha1()
+    for name in sorted(files):
+        h.update(f"{name}\0{digest(files[name], 'sha1')}\n".encode("utf-8"))
+    return h.hexdigest()[:8]
+
+
 def pack_version(pack_id):
-    """The version players see: the version in pack.toml and the commit it was built from."""
-    with open(ROOT / "packs" / pack_id / "pack.toml", "rb") as f:
+    """The version players see: the version in pack.toml and the commit it was built from.
+
+    A launcher updates a modpack when its version is not the one it has, so two builds with different
+    files must never have the same version. A pack folder that is not what the commit holds therefore
+    gets a version of its own: the word "local" and a hash of its files. The same files give the same
+    version again.
+    """
+    folder = ROOT / "packs" / pack_id
+    with open(folder / "pack.toml", "rb") as f:
         version = str(tomllib.load(f).get("version") or "1")
 
     revision = os.environ.get("PACKS_REVISION")
-    if not revision:
-        try:
-            revision = subprocess.run(["git", "rev-parse", "--short=8", "HEAD"], cwd=ROOT, check=True,
-                                      capture_output=True, text=True).stdout.strip()
-        except (OSError, subprocess.CalledProcessError):
-            revision = "local"
-    return f"{version}-{revision}"
+    if revision:
+        return f"{version}-{revision}"
+
+    revision = git("rev-parse", "--short=8", "HEAD")
+    # Files that git ignores count too: a jar that is in the folder is built into the pack
+    if revision and git("status", "--porcelain", "--ignored", "--", f"packs/{pack_id}") == "":
+        return f"{version}-{revision}"
+    return "-".join(part for part in (version, revision, LOCAL, fingerprint(folder)) if part)
 
 
 def builder_jar():
@@ -271,6 +298,9 @@ def build(ids):
     problems = []
     for pack_id in ids:
         version = pack_version(pack_id)
+        if LOCAL in version.split("-"):
+            print(f"\npacks/{pack_id} has changes that are not committed, so this build has a version of "
+                  f"its own: {version}", flush=True)
         project = BUILD / "materialized" / pack_id
         print(f"\n=== {pack_id} {version}: downloading the files of the pack ===", flush=True)
         java("-cp", jar, MATERIALIZER, "--pack", ROOT / "packs" / pack_id, "--output", project,

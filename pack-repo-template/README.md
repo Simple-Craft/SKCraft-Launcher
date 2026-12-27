@@ -150,7 +150,15 @@ python3 scripts/packs.py summary        # what would change for players and the 
 
 This uploads nothing. The result is in `build/`. `build/materialized/<pack name>`
 is a normal modpack folder for the launcher's Creator Tools: open it with **Add
-Existing Pack** and press **Test** to start the game with it.
+Existing Pack** and press **Test** to start the game with it. Add that folder,
+not `packs/<pack name>`: Creator Tools can't read a pack that has `.pw.toml`
+files in place of jars. The build writes the folder again each time, so change
+the pack in `packs/` and build again.
+
+A pack's version is the version in its `pack.toml` and the commit it was built
+from, such as `1.0.0-144c42d0`. A pack folder with changes that are not
+committed gets a version of its own, such as `1.0.0-144c42d0-local-5f0c2a91`,
+because a launcher only updates a modpack when its version changes.
 
 ## Setting this repository up
 
@@ -163,6 +171,8 @@ Once, by a maintainer:
    the `main` branch can use, with the variable `BUNNY_STORAGE_URL` (for example
    `https://ny.storage.bunnycdn.com/sgn-mc-modpacks`) and the secret
    `BUNNY_STORAGE_PASSWORD`. They are the same as in the launcher repository.
+   GitHub's free plan has no environment settings for a private repository: there,
+   add them as a repository variable and a repository secret instead.
 3. If any pack has CurseForge mods, add the repository secret
    `CURSEFORGE_API_KEY` (from <https://console.curseforge.com/>).
 4. Protect `main`: require a pull request and the **Build** check.
