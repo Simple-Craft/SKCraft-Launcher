@@ -92,3 +92,7 @@ jobs:
       # libraries and pack files, then the manifests, then packages.json
       - name: Publish
         run: python3 scripts/packs.py publish
+
+      # The same check that the Check downloads workflow runs every day: what players and servers download is complete
+      - name: Check
+        run: python3 scripts/packs.py check

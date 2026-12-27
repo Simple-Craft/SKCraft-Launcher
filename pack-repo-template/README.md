@@ -183,6 +183,23 @@ workflow by hand and give it another folder, such as `sklauncher-test`.
 From then on, publish only through this repository. A manifest that is uploaded
 by hand, from Creator Tools, is replaced by the next publish.
 
+## Checking what players download
+
+Before a publish uploads a manifest, it checks that every pack file the manifest
+uses is complete in the storage zone, also the pack files of earlier versions.
+It stops if one isn't, so players and servers never get a version they can't
+download. A pack file that is missing or incomplete in storage and that the build
+has is uploaded again.
+
+The **Check downloads** workflow runs the same check every day on what is live,
+and fails (GitHub emails you) when a pack file is missing or incomplete. Run it
+by hand after fixing one. `python3 scripts/packs.py check` does the same on your
+own computer: without the storage zone's password it can only ask the CDN, which
+may have a complete copy cached while the file in storage is not.
+
+A pack file is fixed by uploading it again, from the build that made it or from
+Creator Tools' upload folder, and then purging it from the CDN's cache.
+
 ## Cleaning up
 
 Old versions leave pack files on the CDN that nothing uses anymore. The **Clean
