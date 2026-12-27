@@ -120,17 +120,47 @@ public class ModFetcher {
             problems.add("Vendored files: no vendor URL was given");
         }
 
-        StringBuilder message = new StringBuilder("Could not get " + filename + " (" + source + "):");
-        for (String problem : problems) {
-            message.append("\n  - ").append(problem);
+        String page = curseforge != null ? "https://www.curseforge.com/projects/" + curseforge.getProjectId() +
+                " (file " + curseforge.getFileId() + ")" : null;
+        throw new MissingFileException(filename, source, hash + "/" + filename, page, problems);
+    }
+
+    /**
+     * A file that no source had, so someone has to download it by hand and upload it to the vendored files.
+     */
+    @Getter
+    public static class MissingFileException extends IOException {
+        private final String filename;
+        /** The .pw.toml that wants the file. */
+        private final String source;
+        /** Where in the vendored files the file has to be uploaded: {@code <hash>/<filename>}. */
+        private final String vendorPath;
+        /** The mod's page, where a person can download the file, or null if it isn't known. */
+        private final String page;
+        private final List<String> problems;
+
+        MissingFileException(String filename, String source, String vendorPath, String page, List<String> problems) {
+            super(describe(filename, source, vendorPath, page, problems));
+            this.filename = filename;
+            this.source = source;
+            this.vendorPath = vendorPath;
+            this.page = page;
+            this.problems = problems;
         }
-        message.append("\nIf the mod can't be downloaded by a program, download it by hand");
-        if (curseforge != null) {
-            message.append(" (https://www.curseforge.com/projects/").append(curseforge.getProjectId())
-                    .append(", file ").append(curseforge.getFileId()).append(")");
+
+        private static String describe(String filename, String source, String vendorPath, String page,
+                                       List<String> problems) {
+            StringBuilder message = new StringBuilder("Could not get " + filename + " (" + source + "):");
+            for (String problem : problems) {
+                message.append("\n  - ").append(problem);
+            }
+            message.append("\nIf the mod can't be downloaded by a program, download it by hand");
+            if (page != null) {
+                message.append(" (").append(page).append(")");
+            }
+            message.append(" and upload it to the vendored files as ").append(vendorPath);
+            return message.toString();
         }
-        message.append(" and upload it to the vendored files as ").append(hash).append("/").append(filename);
-        throw new IOException(message.toString());
     }
 
     private boolean tryDownload(String url, File dest, HashFunction hf, String expected, List<String> problems)

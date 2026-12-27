@@ -79,6 +79,8 @@ public class PackwizMaterializer {
     /** What wrote each file in src/, by where the file is installed, to catch two mods with one file name. */
     private final Map<String, String> writtenBy = new HashMap<String, String>();
     private final List<FeaturePattern> features = new ArrayList<FeaturePattern>();
+    /** The mods that no source had. The run goes on without them, to list them all at the end. */
+    private final List<ModFetcher.MissingFileException> missing = new ArrayList<ModFetcher.MissingFileException>();
 
     public PackwizMaterializer(@NonNull File packDir, @NonNull File outputDir, @NonNull File cacheDir) {
         this.packDir = packDir;
@@ -131,9 +133,13 @@ public class PackwizMaterializer {
         result.setGameVersion(gameVersion);
         writtenBy.clear();
         features.clear();
+        missing.clear();
 
         log.info("Reading " + packDir.getAbsolutePath());
         walk(packDir, "");
+        if (!missing.isEmpty()) {
+            throw new IOException(describeMissing(missing));
+        }
 
         LoaderType loaderType = pack.getLoaderType();
         if (loaderType != null) {
@@ -236,6 +242,16 @@ public class PackwizMaterializer {
             sideDir = SERVER_DIR + "/";
         }
 
+        File downloaded;
+        try {
+            downloaded = modFetcher.fetch(mod, path);
+        } catch (ModFetcher.MissingFileException e) {
+            // Every other mod is still downloaded, so that one run finds all the mods that need a person
+            log.warning(e.getMessage());
+            missing.add(e);
+            return;
+        }
+
         if (PackwizMod.SIDE_CLIENT.equals(side)) {
             result.setClientCount(result.getClientCount() + 1);
         } else if (PackwizMod.SIDE_SERVER.equals(side)) {
@@ -243,8 +259,6 @@ public class PackwizMaterializer {
         } else {
             result.setBothCount(result.getBothCount() + 1);
         }
-
-        File downloaded = modFetcher.fetch(mod, path);
         String target = basePath + sideDir + filename;
         write(downloaded, target, path);
 
@@ -252,6 +266,27 @@ public class PackwizMaterializer {
             features.add(createFeature(mod, installPath(target)));
             result.setOptionalCount(result.getOptionalCount() + 1);
         }
+    }
+
+    /** The list of every mod that has to be downloaded by hand, and what to do with each. */
+    static String describeMissing(List<ModFetcher.MissingFileException> missing) {
+        StringBuilder text = new StringBuilder();
+        text.append(missing.size()).append(" mod(s) could not be downloaded by a program, so the pack was not ")
+                .append("built. Download each one by hand and upload it to the vendored files at the path given ")
+                .append("(in the modpack repository: python3 scripts/packs.py vendor <the jar> <that path>):\n");
+        int number = 0;
+        for (ModFetcher.MissingFileException e : missing) {
+            text.append("\n  ").append(++number).append(". ").append(e.getFilename())
+                    .append("   (").append(e.getSource()).append(")\n");
+            if (e.getPage() != null) {
+                text.append("     Download from: ").append(e.getPage()).append("\n");
+            }
+            text.append("     Upload as:     ").append(e.getVendorPath()).append("\n");
+            for (String problem : e.getProblems()) {
+                text.append("     - ").append(problem).append("\n");
+            }
+        }
+        return text.toString();
     }
 
     /**

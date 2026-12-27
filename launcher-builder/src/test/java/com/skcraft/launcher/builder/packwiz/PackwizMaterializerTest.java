@@ -176,6 +176,26 @@ class PackwizMaterializerTest {
     }
 
     @Test
+    void everyModThatCantBeDownloadedIsListedInOneRun() throws Exception {
+        addMod("mods/both.pw.toml", "both-1.0.jar", "both", "");
+        // Two vendored mods that nobody uploaded yet
+        write("mods/first.pw.toml", "name = \"First\"\nfilename = \"first-1.0.jar\"\n\n[download]\nurl = \"" +
+                server.url("vendor/aaaa/first-1.0.jar") + "\"\nhash-format = \"sha1\"\nhash = \"aaaa\"\n");
+        write("mods/second.pw.toml", "name = \"Second\"\nfilename = \"second-1.0.jar\"\n\n[download]\nurl = \"" +
+                server.url("vendor/bbbb/second-1.0.jar") + "\"\nhash-format = \"sha1\"\nhash = \"bbbb\"\n");
+
+        PackwizMaterializer materializer = materializer();
+        IOException e = assertThrows(IOException.class, materializer::materialize);
+        assertTrue(e.getMessage().startsWith("2 mod(s) could not be downloaded"), e.getMessage());
+        assertTrue(e.getMessage().contains("1. first-1.0.jar   (mods/first.pw.toml)"), e.getMessage());
+        assertTrue(e.getMessage().contains("Upload as:     aaaa/first-1.0.jar"), e.getMessage());
+        assertTrue(e.getMessage().contains("2. second-1.0.jar   (mods/second.pw.toml)"), e.getMessage());
+        assertTrue(e.getMessage().contains("Upload as:     bbbb/second-1.0.jar"), e.getMessage());
+        // The mod that could be downloaded was, so the next run only needs the missing ones
+        assertEquals(1, materializer.getModFetcher().getDownloadCount());
+    }
+
+    @Test
     void secondRunDownloadsNothing() throws Exception {
         addMod("mods/both.pw.toml", "both-1.0.jar", "both", "");
         addMod("mods/minimap.pw.toml", "minimap-2.0.jar", "client", "");
