@@ -8,6 +8,7 @@
     python3 scripts/packs.py publish    upload what the build changed
     python3 scripts/packs.py vendor     upload a jar that can't be downloaded from a mod site
     python3 scripts/packs.py gc         list, or delete, the pack files that nothing uses anymore
+    python3 scripts/packs.py check      check that every pack file the live manifests use is complete
 
 It needs Python 3.11 or newer, with nothing installed, and Java 8 or newer to build.
 The GitHub workflows run it, and it runs the same way on your own computer.
@@ -17,8 +18,8 @@ Settings come from config.json. These environment variables change them:
     PACKS_PREFIX             publish to another folder on the CDN, to test without touching the live one
     LAUNCHER_BUILDER_JAR     use this launcher-builder jar instead of downloading the one in config.json
     CURSEFORGE_API_KEY       lets the build download mods that CurseForge only gives out through its API
-    BUNNY_STORAGE_URL        the storage zone, such as https://ny.storage.bunnycdn.com/my-zone (publish, vendor, gc)
-    BUNNY_STORAGE_PASSWORD   the storage zone's password (publish, vendor, gc)
+    BUNNY_STORAGE_URL        the storage zone, such as https://ny.storage.bunnycdn.com/my-zone (publish, vendor, gc, check)
+    BUNNY_STORAGE_PASSWORD   the storage zone's password (publish, vendor, gc, check)
 """
 
 import argparse
@@ -89,8 +90,8 @@ def size_text(size):
         size /= 1024
 
 
-def request(url, method="GET", data=None, headers=None):
-    """Returns (status, headers, body). A 404 is returned, any other failure ends the run."""
+def request(url, method="GET", data=None, headers=None, allow=(404,)):
+    """Returns (status, headers, body). The statuses in allow are returned, any other failure ends the run."""
     all_headers = {"User-Agent": "modpack-tools"}
     all_headers.update(headers or {})
     error = None
@@ -105,8 +106,8 @@ def request(url, method="GET", data=None, headers=None):
             with urllib.request.urlopen(req, timeout=300) as response:
                 return response.status, response.headers, response.read()
         except urllib.error.HTTPError as e:
-            if e.code == 404:
-                return 404, e.headers, b""
+            if e.code in allow:
+                return e.code, e.headers, b""
             error = f"HTTP {e.code} {e.reason}"
             if e.code < 500 and e.code != 429:
                 break
@@ -436,9 +437,88 @@ def put(file, path, content_type, dry_run=False):
         die(f"Uploading {path} failed with HTTP {status}")
 
 
-def is_served(path, size):
-    status, headers, _ = request(f"{CDN_URL}/{url_path(path)}", "HEAD", headers=NO_CACHE)
-    return status == 200 and headers.get("Content-Length") in (None, str(size))
+def has_storage():
+    return bool(os.environ.get("BUNNY_STORAGE_URL") and os.environ.get("BUNNY_STORAGE_PASSWORD"))
+
+
+_listings = {}
+
+
+def stored(path):
+    """What the storage zone's listing says about a file: its Length and Checksum. None if it isn't there.
+
+    The storage zone is asked, not the CDN: the CDN can keep serving a complete copy from its cache
+    while the file in storage is cut short, and every request it doesn't have cached goes to storage.
+    """
+    folder, _, name = path.rpartition("/")
+    if folder not in _listings:
+        _listings[folder] = {e["ObjectName"]: e for e in storage_list(folder) if not e.get("IsDirectory")}
+    return _listings[folder].get(name)
+
+
+def is_stored(path, file):
+    """True if the storage zone has exactly this file at this path."""
+    entry = stored(path)
+    if not entry or entry.get("Length") != file.stat().st_size:
+        return False
+    # Bunny gives the SHA-256 that it checked on upload, when it has one
+    checksum = str(entry.get("Checksum") or "")
+    return len(checksum) != 64 or checksum.upper() == digest(file, "sha256").upper()
+
+
+def cdn_reaches(path, end):
+    """The length of a file as the CDN gives it when asked for its byte at end - 1, or None if it has no
+    such file. A byte range is what the launcher and the server sync ask for, and unlike a request for the
+    whole file, the CDN often has to ask the storage zone for it."""
+    if end <= 0:
+        return 0
+    status, headers, _ = request(f"{CDN_URL}/{url_path(path)}", headers={"Range": f"bytes={end - 1}-{end - 1}"},
+                                 allow=(404, 416))
+    total = (headers.get("Content-Range") or "").rpartition("/")[2]
+    if status == 200:
+        total = headers.get("Content-Length") or ""
+    return int(total) if total.isdigit() else None
+
+
+def check_packs(manifests, where):
+    """Check that every pack file the manifests use has all the bytes they need, in storage and through
+    the CDN. Returns a list of problems."""
+    needed = {}
+    for manifest in manifests.values():
+        for entry in (manifest.get("objectIndex") or {}).values():
+            if isinstance(entry, dict) and entry.get("pack"):
+                end = int(entry.get("offset", 0)) + int(entry.get("length", 0))
+                needed[entry["pack"]] = max(needed.get(entry["pack"], 0), end)
+
+    problems = []
+    for pack in sorted(needed):
+        path, end = f"packs/{pack}", needed[pack]
+        if end == 0:
+            continue
+        if has_storage():
+            entry = stored(f"{PREFIX}/{path}")
+            if entry is None:
+                problems.append(f"{pack} is not in the storage zone")
+                continue
+            if entry.get("Length", 0) < end:
+                problems.append(f"{pack} is {entry.get('Length')} bytes in the storage zone, but {where} need "
+                                f"{end}: the file is incomplete")
+                continue
+        length = cdn_reaches(path, end)
+        if length is None or length < end:
+            problems.append(f"{pack} is {'missing' if length is None else f'{length} bytes'} on the CDN, but "
+                            f"{where} need {end}. If the storage zone has all of it, purge it from the CDN's cache.")
+            continue
+        print(f"OK: {pack} ({size_text(end)} needed)")
+    return problems
+
+
+def report_broken_packs(problems):
+    for problem in problems:
+        warn(problem)
+    die(f"{len(problems)} pack file(s) are missing or incomplete, so players and servers can't download them. "
+        "Upload each one again from a computer that has it (the build that made it, or Creator Tools' "
+        "upload folder), with its SHA-256 as the Checksum header, then purge it from the CDN's cache.")
 
 
 def wait_until(what, check):
@@ -465,22 +545,38 @@ def publish(dry_run):
 
     # 1. What the manifests point at goes first, so that no manifest ever points at a file that isn't there.
     #    These files never change once they exist: a library has its version in its path, and a pack file
-    #    has the hash of its content in its name.
+    #    has the hash of its content in its name. One that is missing or not complete in the storage zone
+    #    is uploaded again.
     uploaded = []
     for folder, content_type in (("libraries", "application/java-archive"), ("packs", "application/octet-stream")):
         for file in sorted(p for p in (OUT / folder).rglob("*") if p.is_file()) if (OUT / folder).is_dir() else []:
             relative = file.relative_to(OUT).as_posix()
             if folder == "packs" and file.suffix != ".pack":
                 continue  # the pack index is this computer's own notes
-            if is_served(relative, file.stat().st_size):
+            size = file.stat().st_size
+            if is_stored(f"{PREFIX}/{relative}", file) if has_storage() else cdn_reaches(relative, size) == size:
                 continue
             put(file, f"{PREFIX}/{relative}", content_type, dry_run)
             uploaded.append(file)
 
     if not dry_run:
+        _listings.clear()
         for file in uploaded:
             relative = file.relative_to(OUT).as_posix()
-            wait_until(f"{CDN_URL}/{relative}", lambda: is_served(relative, file.stat().st_size))
+            if not is_stored(f"{PREFIX}/{relative}", file):
+                die(f"{PREFIX}/{relative} was uploaded, but the storage zone doesn't have all of it")
+            wait_until(f"{CDN_URL}/{relative}", lambda: cdn_reaches(relative, file.stat().st_size) == file.stat().st_size)
+
+    # Before a manifest goes live, every pack file it uses has to be complete, also the ones of
+    # earlier builds that this build didn't upload
+    print("Checking the pack files that the manifests use...", flush=True)
+    problems = check_packs(manifests_in(OUT), "the manifests")
+    if problems:
+        if dry_run:
+            for problem in problems:
+                warn(problem)
+        else:
+            report_broken_packs(problems)
 
     # 2. The manifests. This is what gives players and servers the new version.
     for name in changed:
@@ -556,25 +652,35 @@ def storage_list(path):
     return entries
 
 
-def gc(delete, days):
+def stored_manifests():
+    """The manifests in the storage zone's folder that use pack files, by name. Every manifest in the folder
+    counts, also the ones of modpacks that are not in this repository."""
     url, password = storage()
-
-    # Every manifest in the folder counts, also the ones of modpacks that are not in this repository
-    used = set()
-    manifest_count = 0
+    found = {}
     for entry in storage_list(PREFIX):
         name = entry["ObjectName"]
         if entry.get("IsDirectory") or not name.endswith(".json") or name == LISTING:
             continue
         status, _, body = request(f"{url}/{url_path(PREFIX + '/' + name)}", headers={"AccessKey": password})
         try:
-            objects = json.loads(body).get("objectIndex") if status == 200 else None
+            manifest = json.loads(body) if status == 200 else None
         except ValueError:
-            objects = None
-        if isinstance(objects, dict):
-            manifest_count += 1
-            used.update(o["pack"] for o in objects.values() if isinstance(o, dict) and o.get("pack"))
-            print(f"{name} uses {len({o.get('pack') for o in objects.values() if isinstance(o, dict)})} pack file(s)")
+            manifest = None
+        if isinstance(manifest, dict) and isinstance(manifest.get("objectIndex"), dict):
+            found[name] = manifest
+    return found
+
+
+def gc(delete, days):
+    url, password = storage()
+
+    used = set()
+    manifests = stored_manifests()
+    manifest_count = len(manifests)
+    for name, manifest in manifests.items():
+        objects = manifest["objectIndex"]
+        used.update(o["pack"] for o in objects.values() if isinstance(o, dict) and o.get("pack"))
+        print(f"{name} uses {len({o.get('pack') for o in objects.values() if isinstance(o, dict)})} pack file(s)")
 
     if not used:
         die("No manifest that uses pack files was found, so no pack file can be called unused")
@@ -611,6 +717,29 @@ def gc(delete, days):
 
 
 # ---------------------------------------------------------------------------
+# check
+# ---------------------------------------------------------------------------
+
+def check():
+    """Check that players and servers can download every pack file that the live manifests use."""
+    if has_storage():
+        manifests = stored_manifests()
+    else:
+        print("BUNNY_STORAGE_URL and BUNNY_STORAGE_PASSWORD are not set, so only the CDN is checked")
+        fetch_live()
+        manifests = manifests_in(LIVE)
+    if not manifests:
+        die(f"No manifest was found in {CDN_URL}")
+    for name in sorted(manifests):
+        print(f"{name} (version {manifests[name].get('version')})")
+
+    problems = check_packs(manifests, "the live manifests")
+    if problems:
+        report_broken_packs(problems)
+    print(f"Every pack file that {len(manifests)} manifest(s) use is complete.")
+
+
+# ---------------------------------------------------------------------------
 
 def main():
     # The summary has characters that a Windows console can't always show
@@ -630,6 +759,7 @@ def main():
     gc_parser = commands.add_parser("gc")
     gc_parser.add_argument("--delete", action="store_true", help="delete the unused pack files (default: list them)")
     gc_parser.add_argument("--days", type=int, default=14, help="keep unused pack files that changed in this many days")
+    commands.add_parser("check")
     args = parser.parse_args()
 
     if args.command == "live":
@@ -644,6 +774,8 @@ def main():
         vendor(args.jar, args.destination)
     elif args.command == "gc":
         gc(args.delete, args.days)
+    elif args.command == "check":
+        check()
 
 
 if __name__ == "__main__":

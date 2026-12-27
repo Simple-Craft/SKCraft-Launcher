@@ -323,6 +323,33 @@ class HttpDownloaderPackedTest {
     }
 
     @Test
+    void truncatedPackOnTheServerFailsAtOnceAndSaysSo() throws Exception {
+        Fixture pack = buildPack("a.pack", 85, 5);
+        // An upload that stopped partway: the pack on the server ends before its last object
+        File packFile = new File(webRoot, "packs/a.pack");
+        byte[] bytes = TestFiles.read(packFile);
+        String last = null;
+        for (String hash : pack.contents.keySet()) {
+            if (last == null || pack.object(hash).getOffset() > pack.object(last).getOffset()) {
+                last = hash;
+            }
+        }
+        long cut = pack.object(last).getOffset();
+        TestFiles.write(packFile, Arrays.copyOf(bytes, (int) cut));
+
+        HttpDownloader downloader = newDownloader();
+        downloader.setRangePlanner(new RangePlanner(0, 100_000));
+        downloader.downloadPacked(packsUrl, last, pack.object(last), last);
+
+        IOException e = assertThrows(IOException.class, downloader::execute);
+        assertTrue(e.getMessage().contains("is only " + cut + " bytes"), e.getMessage());
+        assertTrue(e.getMessage().contains("upload it again"), e.getMessage());
+        // Asking again would get the same answer
+        assertEquals(1, server.getRequests().size(), server.getRequests().toString());
+        assertEquals(416, server.getRequests().get(0).status);
+    }
+
+    @Test
     void missingPackFails() throws Exception {
         PackedObject object = new PackedObject("missing.pack", 0, 10, 10, PackedObject.COMPRESSION_NONE);
 

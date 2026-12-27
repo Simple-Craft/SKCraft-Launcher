@@ -1,0 +1,32 @@
+name: Check downloads
+
+# Checks every day that players and servers can download every pack file that the
+# live manifests use: that each one is in the storage zone with all of its bytes,
+# and that the CDN serves those bytes. A pack file that an upload left incomplete
+# looks fine through the CDN for as long as the CDN has a complete copy cached,
+# so this asks the storage zone. It fails, and GitHub emails you, when one isn't.
+
+on:
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+
+    env:
+      BUNNY_STORAGE_URL: ${{ vars.BUNNY_STORAGE_URL }}
+      BUNNY_STORAGE_PASSWORD: ${{ secrets.BUNNY_STORAGE_PASSWORD }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check
+        run: python3 scripts/packs.py check

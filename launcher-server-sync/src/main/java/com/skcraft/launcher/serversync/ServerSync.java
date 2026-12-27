@@ -328,6 +328,27 @@ public class ServerSync {
     }
 
     /**
+     * Log a failure so that it stands out in a console full of other lines: it is the last
+     * thing this tool prints, and the server's own lines may come right after it.
+     */
+    private static void banner(String title, String reason, String... lines) {
+        String rule = "==========================================================================";
+        StringBuilder text = new StringBuilder();
+        text.append('\n').append(rule).append('\n');
+        text.append("  ").append(title).append('\n');
+        text.append(rule).append('\n');
+        for (String line : reason.split("\n")) {
+            text.append("  ").append(line.trim().isEmpty() ? "" : line).append('\n');
+        }
+        text.append('\n');
+        for (String line : lines) {
+            text.append("  ").append(line).append('\n');
+        }
+        text.append(rule);
+        log.severe(text.toString());
+    }
+
+    /**
      * Sync and report what happened.
      *
      * @param strict true to fail when the modpack can't be checked, even if an earlier sync worked
@@ -357,17 +378,30 @@ public class ServerSync {
             Thread.currentThread().interrupt();
             return 1;
         } catch (Exception e) {
-            log.log(Level.SEVERE, "Could not update the modpack: " + e.getMessage(), e);
+            // An IOException says what went wrong in its message. Anything else is a bug, and its
+            // stack trace is what shows where.
+            if (e instanceof IOException) {
+                log.log(Level.FINE, "Could not update the modpack", e);
+            } else {
+                log.log(Level.SEVERE, "Could not update the modpack", e);
+            }
+            String reason = e.getMessage() != null ? e.getMessage() : e.toString();
 
             if (sync.isApplying()) {
-                log.severe("The update stopped halfway, so the server may have files of two versions. " +
+                banner("MODPACK UPDATE FAILED: DO NOT START THE SERVER", reason,
+                        "The update stopped halfway, so the server may have files of two versions.",
                         "Fix the problem above and run this again before starting the server.");
                 return 1;
             }
             if (!strict && sync.hasPreviousSync()) {
-                log.warning("No files were changed. The server can start with the files from the last update.");
+                banner("MODPACK UPDATE FAILED: STARTING WITH THE FILES OF THE LAST UPDATE", reason,
+                        "No files were changed. The server starts with the version it had before,",
+                        "so players with the new version may not be able to join.");
                 return 0;
             }
+            banner("MODPACK UPDATE FAILED: THE SERVER WILL NOT START", reason,
+                    "No files were changed. This server was never synced, so it has no",
+                    "version of the modpack to start with. Fix the problem above and start again.");
             return 1;
         }
     }
