@@ -65,7 +65,9 @@ The workflow:
 - **Deploy job (after approval):** checks the version is still newer, then uploads
   `launcher-fancy-X.Y.Z.jar` to `versions/` and checks the CDN serves exactly that file.
   Only after that does it replace `latest.json` and confirm the change is live. Finally it
-  creates a GitHub release with the jar attached.
+  creates a GitHub release with the jar attached, along with the two modpack tools
+  (`launcher-builder` and `launcher-server-sync`) and their `SHA256SUMS.txt`. Those are
+  what the modpack repository and the game servers download; see [PACKS.md](PACKS.md).
 
 If a run fails before *Point latest.json at the new jar*, players are unaffected. Fix the
 problem and re-run the failed job, or delete the tag and push it again.
@@ -212,6 +214,11 @@ So when a release raises the protocol version (as 1.3.0 did, with pack-file dist
 3. Only then rebuild and upload modpacks with the new Creator Tools.
 
 Releases that don't change `PROTOCOL_VERSION` can go out in any order with pack updates.
+
+For modpacks that are built from the modpack repository ([PACKS.md](PACKS.md)), step 3 is
+raising `tools.version` in that repository's `config.json`. Before doing so, also replace
+`pack-sync.jar` on each game server with the new `launcher-server-sync` jar: an older one
+refuses a manifest with a newer protocol version.
 
 ## When the `.exe` needs rebuilding
 

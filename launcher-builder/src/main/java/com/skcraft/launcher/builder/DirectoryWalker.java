@@ -10,6 +10,8 @@ import lombok.NonNull;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.Comparator;
 
 /**
  * Abstract class to recursively walk a directory, keep track of a relative
@@ -57,6 +59,15 @@ public abstract class DirectoryWalker {
 
         File[] files = dir.listFiles();
         if (files != null) {
+            // The order the file system lists files in differs between machines.
+            // Sorting by name makes two builds of the same files give the same manifest.
+            Arrays.sort(files, new Comparator<File>() {
+                @Override
+                public int compare(File a, File b) {
+                    return a.getName().compareTo(b.getName());
+                }
+            });
+
             for (File file : files) {
                 if (file.isDirectory()) {
                     String newPath = basePath;

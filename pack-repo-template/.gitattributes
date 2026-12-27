@@ -1,0 +1,3 @@
+# Keep every file byte for byte. If git changed line endings, the hashes that
+# packwiz and the launcher work out for a file would differ between computers.
+* -text

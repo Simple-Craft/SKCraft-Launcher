@@ -1,0 +1,49 @@
+name: Check packs
+
+# Builds every modpack the way a publish would, uploads nothing, and reports
+# what the change means for players and for the server.
+#
+# Optional repository secret: CURSEFORGE_API_KEY, for mods that CurseForge only
+# gives out through its API. Pull requests from forks don't get it.
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # The mods that an earlier build downloaded, and the build tool
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build/cache
+            build/tools
+          key: packs-${{ hashFiles('packs/**/*.pw.toml', 'packs/*/pack.toml', 'config.json') }}
+          restore-keys: packs-
+
+      - name: Build
+        env:
+          CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+        run: python3 scripts/packs.py build
+
+      - name: Report
+        run: python3 scripts/packs.py summary

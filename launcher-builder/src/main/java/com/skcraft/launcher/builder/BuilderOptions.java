@@ -76,8 +76,22 @@ public class BuilderOptions {
     // Misc
     @Parameter(names = "--pretty-print")
     private boolean prettyPrinting;
+    @Parameter(names = "--side", description = "Which manifest to build: 'client' for the launcher (default), " +
+            "or 'server' for the files a dedicated server needs (_SERVER files included, _CLIENT files left out)")
+    private String side = SIDE_CLIENT;
+
+    public static final String SIDE_CLIENT = "client";
+    public static final String SIDE_SERVER = "server";
+
+    public boolean isServerSide() {
+        return SIDE_SERVER.equalsIgnoreCase(side);
+    }
 
     public void choosePaths() throws ParameterException {
+        if (!SIDE_CLIENT.equalsIgnoreCase(side) && !SIDE_SERVER.equalsIgnoreCase(side)) {
+            throw new ParameterException("--side must be '" + SIDE_CLIENT + "' or '" + SIDE_SERVER + "'");
+        }
+
         if (configPath == null) {
             requireInputPath("--config");
             configPath = new File(inputPath, DEFAULT_CONFIG_FILENAME);

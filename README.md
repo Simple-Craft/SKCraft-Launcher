@@ -37,6 +37,8 @@ Best of all, our launcher is Minecraft's oldest surviving modpack launcher platf
 
 ## Getting Started
 
+This fork keeps its modpacks in a git repository, builds them with GitHub Actions and lets the game server install them from the same files as players: see [docs/PACKS.md](docs/PACKS.md).
+
 You'll probably need a few hours to get everything working. Fortunately, we have a [detailed wiki](https://github.com/SKCraft/Launcher/wiki) with screenshots for every step, intended for someone with minimal technical experience.
 
 For your evaluation, there are sample files provided that you will be able to upload to your site to see if it even works for you.

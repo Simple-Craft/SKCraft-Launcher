@@ -66,6 +66,13 @@ public class ObjectPacker {
      * are never reported as unused.
      */
     @Getter @Setter private Collection<Manifest> otherManifests = new ArrayList<Manifest>();
+    /**
+     * The published manifest that this build replaces, if there is one. When there is
+     * no pack index (a build on a clean machine, such as a CI runner), the index is
+     * rebuilt from this manifest and {@link #otherManifests}, so objects that are
+     * already published are not packed again.
+     */
+    @Getter @Setter private Manifest previousManifest;
 
     public ObjectPacker(@NonNull File packsDir, @NonNull ObjectMapper mapper) {
         this.packsDir = packsDir;
@@ -79,14 +86,23 @@ public class ObjectPacker {
     /**
      * Load the index of objects packed by earlier builds.
      *
-     * <p>A missing or unreadable index means every object gets packed again.</p>
+     * <p>If there is no index file, the index is rebuilt from the published manifests
+     * given with {@link #setPreviousManifest} and {@link #setOtherManifests}. With no
+     * index and no manifests, or an unreadable index, every object gets packed again.</p>
      */
     public void loadIndex() {
         File file = getIndexFile();
         index = new PackIndex();
 
         if (!file.exists()) {
-            log.info("No pack index at " + file.getAbsolutePath() + ", every object will be packed");
+            int manifests = seedIndexFromManifests();
+            if (manifests > 0) {
+                log.info("No pack index at " + file.getAbsolutePath() + ", using the " +
+                        index.getObjects().size() + " object(s) listed by " + manifests +
+                        " published manifest(s)");
+            } else {
+                log.info("No pack index at " + file.getAbsolutePath() + ", every object will be packed");
+            }
             return;
         }
 
@@ -99,6 +115,32 @@ public class ObjectPacker {
             log.log(Level.WARNING, "Could not read the pack index at " + file.getAbsolutePath() +
                     ", every object will be packed again", e);
         }
+    }
+
+    /**
+     * Fill the index with the objects that published manifests say are packed.
+     *
+     * @return how many manifests had packed objects
+     */
+    private int seedIndexFromManifests() {
+        List<Manifest> manifests = new ArrayList<Manifest>(otherManifests);
+        if (previousManifest != null) {
+            manifests.add(previousManifest);
+        }
+
+        int used = 0;
+        for (Manifest manifest : manifests) {
+            Map<String, PackedObject> objects = manifest.getObjectIndex();
+            if (objects == null || objects.isEmpty()) continue;
+
+            for (Map.Entry<String, PackedObject> entry : objects.entrySet()) {
+                if (entry.getValue() != null && entry.getValue().getPack() != null) {
+                    index.getObjects().put(entry.getKey().toLowerCase(), entry.getValue().copy());
+                }
+            }
+            used++;
+        }
+        return used;
     }
 
     /**
