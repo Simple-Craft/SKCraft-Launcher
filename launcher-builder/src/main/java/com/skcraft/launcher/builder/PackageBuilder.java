@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
 import com.google.common.collect.Iterables;
 import com.google.common.collect.Lists;
+import com.google.common.hash.Hashing;
 import com.google.common.io.ByteStreams;
 import com.google.common.io.Closer;
 import com.google.common.io.Files;
@@ -40,8 +41,10 @@ import java.io.*;
 import java.net.URL;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.jar.JarFile;
 import java.util.logging.Level;
@@ -69,6 +72,15 @@ public class PackageBuilder {
     /** Where loose objects are written, which is a staging directory when packing. */
     @Getter @Setter
     private File objectsDir;
+
+    /** Where downloaded libraries are kept between builds, or null to download them each time. */
+    @Getter @Setter
+    private File librariesCacheDir;
+    /** Where each file of the modpack is, by hash, or null to copy them to the objects directory. */
+    private Map<String, File> sources;
+    /** The files that are only placeholders, because they are published already. */
+    @Getter @Setter
+    private PublishedFiles publishedFiles = new PublishedFiles();
 
     private List<Library> loaderLibraries = Lists.newArrayList();
     private List<Library> installerLibraries = Lists.newArrayList();
@@ -125,8 +137,22 @@ public class PackageBuilder {
     public void addFiles(File dir, File destDir) throws IOException {
         logSection("Adding files to modpack...");
 
-        ClientFileCollector collector = new ClientFileCollector(this.manifest, applicator, destDir);
+        collect(new ClientFileCollector(this.manifest, applicator, destDir), dir);
+    }
+
+    private void collect(ClientFileCollector collector, File dir) throws IOException {
+        collector.setSources(sources);
+        collector.setPublished(publishedFiles, dir);
         collector.walk(dir);
+    }
+
+    /**
+     * Read the modpack's files from where they are when they are packed, instead of
+     * copying them to the objects directory first. Most files of a build are packed
+     * already, so nearly all of those copies are never read.
+     */
+    public void readFilesInPlace() {
+        this.sources = new HashMap<String, File>();
     }
 
     /**
@@ -138,7 +164,7 @@ public class PackageBuilder {
         new FileUrlScanner().walk(dir);
 
         logSection("Adding server files to modpack...");
-        new ServerFileCollector(this.manifest, applicator, destDir).walk(dir);
+        collect(new ServerFileCollector(this.manifest, applicator, destDir), dir);
     }
 
     public void addLoaders(File dir, File librariesDir) {
@@ -223,7 +249,7 @@ public class PackageBuilder {
             for (Library.Artifact artifact : library.getDownloads().getAllArtifacts()) {
                 File outputPath = new File(librariesDir, artifact.getPath());
 
-                if (!outputPath.exists()) {
+                if (!outputPath.exists() && !copyCachedLibrary(artifact, outputPath)) {
                     Files.createParentDirs(outputPath);
                     boolean found = false;
                     boolean urlEmpty = artifact.getUrl().isEmpty();
@@ -259,10 +285,38 @@ public class PackageBuilder {
                     if (!found) {
                         log.warning("!! Failed to download the library " + library.getName() +
                                 " -- this means your copy of the libraries will lack this file");
+                    } else {
+                        cacheLibrary(artifact, outputPath);
                     }
                 }
             }
         }
+    }
+
+    /**
+     * @return true if the library was in the cache and has the right hash, so it doesn't have to be downloaded
+     */
+    private boolean copyCachedLibrary(Library.Artifact artifact, File outputPath) throws IOException {
+        if (librariesCacheDir == null) return false;
+        File cached = new File(librariesCacheDir, artifact.getPath());
+        if (!hasHash(cached, artifact)) return false;
+
+        Files.createParentDirs(outputPath);
+        Files.copy(cached, outputPath);
+        return true;
+    }
+
+    /** Keep a downloaded library, if its hash is known and right. */
+    private void cacheLibrary(Library.Artifact artifact, File file) throws IOException {
+        if (librariesCacheDir == null || !hasHash(file, artifact)) return;
+        File cached = new File(librariesCacheDir, artifact.getPath());
+        Files.createParentDirs(cached);
+        Files.copy(file, cached);
+    }
+
+    private static boolean hasHash(File file, Library.Artifact artifact) throws IOException {
+        return file.isFile() && !Strings.isNullOrEmpty(artifact.getSha1()) &&
+                Files.hash(file, Hashing.sha1()).toString().equalsIgnoreCase(artifact.getSha1());
     }
 
     private boolean tryDownloadLibrary(Library library, Library.Artifact artifact, String baseUrl, File outputPath)
@@ -450,6 +504,7 @@ public class PackageBuilder {
      */
     public static PackResult build(String[] args) throws IOException, InterruptedException {
         BuilderOptions options = parseArgs(args);
+        long started = System.nanoTime();
 
         // Initialize
         SimpleLogFormatter.configureGlobalLogger();
@@ -494,19 +549,27 @@ public class PackageBuilder {
             if (objectsDir == null) {
                 stagingDir = Files.createTempDir();
                 objectsDir = stagingDir;
+                builder.readFilesInPlace();
             }
         }
         builder.setObjectsDir(objectsDir);
+        builder.setLibrariesCacheDir(options.getLibrariesCacheDir());
+        builder.setPublishedFiles(PublishedFiles.load(options.getInputPath()));
 
         try {
+            long filesRead;
             if (server) {
                 builder.addServerFiles(options.getFilesDir(), objectsDir);
+                filesRead = System.nanoTime();
             } else {
                 builder.scan(options.getFilesDir());
                 builder.addFiles(options.getFilesDir(), objectsDir);
+                filesRead = System.nanoTime();
                 builder.addLoaders(options.getLoadersDir(), options.getLibrariesDir());
                 builder.downloadLibraries(options.getLibrariesDir());
             }
+
+            long librariesRead = System.nanoTime();
 
             PackResult packResult = null;
             if (packing) {
@@ -515,9 +578,14 @@ public class PackageBuilder {
                         server ? "-server" : "");
             }
 
+            long packed = System.nanoTime();
+
             builder.writeManifest(options.getManifestPath());
 
             logSection("Done");
+            log.info(String.format("The build took %.1f s: %.1f s to read the files, %.1f s for the loader and " +
+                            "its libraries, %.1f s to pack.", seconds(started, System.nanoTime()),
+                    seconds(started, filesRead), seconds(filesRead, librariesRead), seconds(librariesRead, packed)));
 
             if (packResult != null) {
                 logUploadInstructions(options, packResult);
@@ -568,6 +636,10 @@ public class PackageBuilder {
         packer.setRepack(repack);
         packer.setOtherManifests(otherManifests);
         packer.setPreviousManifest(previousManifest);
+        packer.setPublishedObjects(publishedFiles.getObjects());
+        if (sources != null) {
+            packer.setSources(sources);
+        }
         packer.loadIndex();
 
         String packName = Strings.nullToEmpty(manifest.getName()) + Strings.nullToEmpty(nameSuffix);
@@ -661,6 +733,10 @@ public class PackageBuilder {
         if (!file.delete() && file.exists()) {
             log.warning("Could not delete " + file.getAbsolutePath());
         }
+    }
+
+    private static double seconds(long from, long to) {
+        return (to - from) / 1e9;
     }
 
     private static void logSection(String name) {

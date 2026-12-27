@@ -18,6 +18,10 @@ on:
         description: Folder on the CDN to publish to instead of the live one, to test (for example sklauncher-test)
         required: false
         type: string
+      full:
+        description: Download every mod instead of only the ones that are not published yet
+        type: boolean
+        default: false
 
 # One publish at a time: each one builds on what the one before it published
 concurrency:
@@ -31,10 +35,11 @@ env:
   PACKS_PREFIX: ${{ inputs.prefix }}
 
 jobs:
-  build:
-    name: Build
+  publish:
+    name: Build and publish
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    environment: production
 
     steps:
       - uses: actions/checkout@v4
@@ -44,55 +49,49 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # The build tool, the mod loader and its libraries, and the hashes that tell which mods are published already.
+      # The mods themselves are not kept: only new ones are downloaded.
       - uses: actions/cache@v4
         with:
           path: |
-            build/cache
+            build/cache/hashes.json
+            build/cache/libraries
+            build/cache/loaders
             build/tools
-          key: packs-${{ hashFiles('packs/**/*.pw.toml', 'packs/*/pack.toml', 'config.json') }}
-          restore-keys: packs-
+          key: packs-published-${{ hashFiles('packs/**/*.pw.toml', 'packs/*/pack.toml', 'config.json') }}
+          restore-keys: packs-published-
 
       - name: Build
         env:
           CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
-        run: python3 scripts/packs.py build
+        run: python3 scripts/packs.py build ${{ !inputs.full && '--skip-published' || '' }}
 
       - name: Report
         run: python3 scripts/packs.py summary
 
+      # Uploads in the order that never leaves a manifest pointing at a missing file:
+      # libraries and pack files, then the manifests, then packages.json.
+      # Only the steps that need the storage password get it
+      - name: Publish
+        env:
+          BUNNY_STORAGE_URL: ${{ vars.BUNNY_STORAGE_URL }}
+          BUNNY_STORAGE_PASSWORD: ${{ secrets.BUNNY_STORAGE_PASSWORD }}
+        run: python3 scripts/packs.py publish
+
+      # The same check that the Check downloads workflow runs every day: what players and servers download is complete
+      - name: Check
+        env:
+          BUNNY_STORAGE_URL: ${{ vars.BUNNY_STORAGE_URL }}
+          BUNNY_STORAGE_PASSWORD: ${{ secrets.BUNNY_STORAGE_PASSWORD }}
+        run: python3 scripts/packs.py check
+
+      # What was built, to repair a publish that stopped halfway
       - uses: actions/upload-artifact@v4
+        if: failure()
         with:
           name: build
           path: |
             build/out
             build/live
           retention-days: 3
-          if-no-files-found: error
-
-  publish:
-    name: Publish to BunnyCDN
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    environment: production
-
-    env:
-      BUNNY_STORAGE_URL: ${{ vars.BUNNY_STORAGE_URL }}
-      BUNNY_STORAGE_PASSWORD: ${{ secrets.BUNNY_STORAGE_PASSWORD }}
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: build
-          path: build
-
-      # Uploads in the order that never leaves a manifest pointing at a missing file:
-      # libraries and pack files, then the manifests, then packages.json
-      - name: Publish
-        run: python3 scripts/packs.py publish
-
-      # The same check that the Check downloads workflow runs every day: what players and servers download is complete
-      - name: Check
-        run: python3 scripts/packs.py check
+          if-no-files-found: ignore

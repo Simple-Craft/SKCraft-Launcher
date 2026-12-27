@@ -58,6 +58,9 @@ public class BuilderOptions {
     @Parameter(names = "--libraries-dest")
     private File librariesDir;
 
+    @Parameter(names = "--libraries-cache", description = "Where downloaded libraries are kept between builds")
+    private File librariesCacheDir;
+
     @Parameter(names = "--libs-url")
     private String librariesLocation = "libraries";
     @Parameter(names = "--objects-url")

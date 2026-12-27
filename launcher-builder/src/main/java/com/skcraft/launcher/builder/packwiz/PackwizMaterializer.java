@@ -18,18 +18,22 @@ import com.skcraft.launcher.builder.BuilderConfig;
 import com.skcraft.launcher.builder.BuilderOptions;
 import com.skcraft.launcher.builder.FeaturePattern;
 import com.skcraft.launcher.builder.FnPatternList;
+import com.skcraft.launcher.builder.PublishedFiles;
 import com.skcraft.launcher.model.modpack.Feature;
+import com.skcraft.launcher.model.modpack.PackedObject;
 import com.skcraft.launcher.persistence.Persistence;
 import com.skcraft.launcher.util.SimpleLogFormatter;
 import lombok.Data;
 import lombok.Getter;
 import lombok.NonNull;
+import lombok.Setter;
 import lombok.extern.java.Log;
 
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -82,6 +86,12 @@ public class PackwizMaterializer {
     /** The mods that no source had. The run goes on without them, to list them all at the end. */
     private final List<ModFetcher.MissingFileException> missing = new ArrayList<ModFetcher.MissingFileException>();
 
+    /** Where the published pack files have each object, by SHA-1. Mods that are in here are not downloaded. */
+    @Setter private Map<String, PackedObject> publishedObjects = Collections.emptyMap();
+    /** The SHA-1 of mods whose .pw.toml has another hash. */
+    @Setter private KnownHashes hashes = new KnownHashes(null);
+    private PublishedFiles published;
+
     public PackwizMaterializer(@NonNull File packDir, @NonNull File outputDir, @NonNull File cacheDir) {
         this.packDir = packDir;
         this.outputDir = outputDir;
@@ -102,6 +112,8 @@ public class PackwizMaterializer {
         private int serverCount;
         private int plainFileCount;
         private int optionalCount;
+        /** How many mods got a placeholder because they are published. */
+        private int publishedCount;
     }
 
     public Result materialize() throws IOException, InterruptedException {
@@ -134,11 +146,25 @@ public class PackwizMaterializer {
         writtenBy.clear();
         features.clear();
         missing.clear();
+        published = new PublishedFiles();
+        // From an earlier run into the same folder
+        File publishedFile = new File(outputDir, PublishedFiles.FILENAME);
+        if (publishedFile.exists() && !publishedFile.delete()) {
+            throw new IOException("Could not delete " + publishedFile.getAbsolutePath());
+        }
 
         log.info("Reading " + packDir.getAbsolutePath());
-        walk(packDir, "");
+        try {
+            walk(packDir, "");
+        } finally {
+            hashes.save();
+        }
         if (!missing.isEmpty()) {
             throw new IOException(describeMissing(missing));
+        }
+
+        if (!published.isEmpty()) {
+            published.write(outputDir);
         }
 
         LoaderType loaderType = pack.getLoaderType();
@@ -160,6 +186,10 @@ public class PackwizMaterializer {
                 result.getBothCount() + result.getClientCount() + result.getServerCount() + result.getPlainFileCount(),
                 srcDir.getAbsolutePath(), result.getBothCount(), result.getClientCount(), result.getServerCount(),
                 modFetcher.getDownloadCount(), result.getPlainFileCount()));
+        if (result.getPublishedCount() > 0) {
+            log.info(result.getPublishedCount() + " of the mods are published already, so only a placeholder was " +
+                    "written for them. This folder can be built, but not played.");
+        }
 
         return result;
     }
@@ -242,9 +272,14 @@ public class PackwizMaterializer {
             sideDir = SERVER_DIR + "/";
         }
 
-        File downloaded;
+        String sha1 = hashes.findSha1(mod);
+        PackedObject object = sha1 != null ? publishedObjects.get(sha1) : null;
+        File downloaded = null;
         try {
-            downloaded = modFetcher.fetch(mod, path);
+            if (object == null) {
+                downloaded = modFetcher.fetch(mod, path);
+                hashes.add(mod, downloaded);
+            }
         } catch (ModFetcher.MissingFileException e) {
             // Every other mod is still downloaded, so that one run finds all the mods that need a person
             log.warning(e.getMessage());
@@ -261,6 +296,10 @@ public class PackwizMaterializer {
         }
         String target = basePath + sideDir + filename;
         write(downloaded, target, path);
+        if (object != null) {
+            published.add(target, sha1, object);
+            result.setPublishedCount(result.getPublishedCount() + 1);
+        }
 
         if (mod.isOptional()) {
             features.add(createFeature(mod, installPath(target)));
@@ -292,6 +331,7 @@ public class PackwizMaterializer {
     /**
      * Copy a file into src/.
      *
+     * @param file the file, or null to write an empty placeholder
      * @param target the path in src/
      * @param source the pack file this comes from, for messages
      */
@@ -311,7 +351,11 @@ public class PackwizMaterializer {
 
         File dest = new File(srcDir, target);
         dest.getParentFile().mkdirs();
-        Files.copy(file, dest);
+        if (file != null) {
+            Files.copy(file, dest);
+        } else {
+            Files.write(new byte[0], dest);
+        }
     }
 
     private static boolean hasSegment(String path, String segment) {
@@ -466,6 +510,12 @@ public class PackwizMaterializer {
         materializer.getModFetcher().setVendorUrl(Strings.emptyToNull(options.getVendorUrl()));
 
         try {
+            if (options.getPublishedDir() != null) {
+                materializer.setPublishedObjects(PublishedFiles.readManifests(options.getPublishedDir()));
+            }
+            if (options.getHashesFile() != null) {
+                materializer.setHashes(KnownHashes.load(options.getHashesFile()));
+            }
             materializer.materialize();
         } catch (IOException e) {
             System.err.println("error: " + e.getMessage());

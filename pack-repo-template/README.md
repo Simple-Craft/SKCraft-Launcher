@@ -155,6 +155,11 @@ not `packs/<pack name>`: Creator Tools can't read a pack that has `.pw.toml`
 files in place of jars. The build writes the folder again each time, so change
 the pack in `packs/` and build again.
 
+The workflows build with `--skip-published`: a mod that a published pack file already
+has is not downloaded, which makes the build much shorter. The manifests and pack files
+are the same, but the pack in `build/placeholders` has empty files in place of those
+mods, so it can't be played. The workflows' **full** checkbox downloads everything.
+
 A pack's version is the version in its `pack.toml` and the commit it was built
 from, such as `1.0.0-144c42d0`. A pack folder with changes that are not
 committed gets a version of its own, such as `1.0.0-144c42d0-local-5f0c2a91`,
