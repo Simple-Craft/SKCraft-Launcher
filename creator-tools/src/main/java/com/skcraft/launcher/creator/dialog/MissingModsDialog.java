@@ -20,6 +20,9 @@ import java.awt.event.KeyEvent;
 @Getter
 public class MissingModsDialog extends JDialog {
 
+    /** A label only knows how high it has to be when its text has a fixed width. */
+    public static final String TEXT_WIDTH = "<html><div style=\"width: 540px\">";
+
     private final JTable modsTable = new DefaultTable();
     private final JButton downloadButton = new JButton("Download in Browser");
     private final JButton pageButton = new JButton("Open Mod Page");
@@ -43,16 +46,16 @@ public class MissingModsDialog extends JDialog {
         continueButton.setEnabled(false);
 
         JPanel container = new JPanel(new MigLayout("insets dialog, fill, wrap 1", "", "[][grow][][][]"));
-        container.add(new JLabel("<html>These mods could not be downloaded automatically. Download each " +
+        container.add(new JLabel(TEXT_WIDTH + "These mods could not be downloaded automatically. Download each " +
                 "one with your browser. It is recognized when it is in the folder below, and your download stays there."),
-                "growx, w 100:650");
+                "growx");
         container.add(SwingHelper.wrapScrollPane(modsTable), "grow, w 500:760, h 150:260");
         container.add(downloadButton, "split 2");
         container.add(pageButton);
         container.add(new JLabel("Watching:"), "split 3");
         container.add(folderLabel, "growx, pushx, wmin 0");
         container.add(folderButton);
-        container.add(messageLabel, "growx, w 100:650, hmin 34");
+        container.add(messageLabel, "growx, hmin 34");
         container.add(continueButton, "split 2, tag ok, sizegroup bttn");
         container.add(cancelButton, "tag cancel, sizegroup bttn");
         add(container, BorderLayout.CENTER);

@@ -268,7 +268,7 @@ public class MissingModsController {
             }
             dialog.getContinueButton().setEnabled(true);
             dialog.getRootPane().setDefaultButton(dialog.getContinueButton());
-            dialog.getMessageLabel().setText("<html>Every mod is there. If Check packs says on your pull " +
+            dialog.getMessageLabel().setText(MissingModsDialog.TEXT_WIDTH + "Every mod is there. If Check packs says on your pull " +
                     "request that it can't download one of them, select it in the Mods window and press Upload.");
         });
     }

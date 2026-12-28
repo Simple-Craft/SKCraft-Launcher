@@ -213,6 +213,77 @@ public class PackEditor {
         return change;
     }
 
+    /**
+     * Find the file that was added by hand before under a name, so that a newer one replaces it.
+     *
+     * @return the older file, or null if there is none
+     * @throws IOException if the pack has the mod in another way, so the file can't be added
+     */
+    public Entry findReplaced(@NonNull String name, @NonNull String filename) throws IOException {
+        String path = filePath(name);
+        Entry replaced = null;
+        for (Entry entry : list()) {
+            boolean sameName = entry.getPath().equalsIgnoreCase(path) || ModrinthCheck.sameName(entry.getTitle(), name);
+            // Only a file that was added by hand has nothing to update it from
+            if (sameName && entry.getMod().getUpdate() == null && replaced == null) {
+                replaced = entry;
+            } else if (sameName || filename.equalsIgnoreCase(entry.getMod().getFilename())) {
+                throw alreadyAdded(entry);
+            }
+        }
+        return replaced;
+    }
+
+    private static String filePath(String name) {
+        return "mods/" + PackImporter.slugify(name) + PackwizMod.FILE_SUFFIX;
+    }
+
+    /**
+     * Add a jar that isn't on a mod site, or replace the one that was added under this name before.
+     *
+     * @param url where the jar can be downloaded
+     */
+    public Change addFile(@NonNull final String name, @NonNull final String filename, @NonNull final String sha1,
+                          @NonNull final String url, @NonNull final String side) throws IOException, InterruptedException {
+        final Entry replaced = findReplaced(name, filename);
+        return change(new Action() {
+            @Override
+            public void run(Change change) throws IOException {
+                String content;
+                File file;
+                if (replaced == null) {
+                    file = new File(packDir, filePath(name));
+                    content = "name = " + PackImporter.quote(name) + "\nfilename = " + PackImporter.quote(filename) +
+                            "\nside = " + PackImporter.quote(side) + "\n\n[download]\nurl = " + PackImporter.quote(url) +
+                            "\nhash-format = \"sha1\"\nhash = " + PackImporter.quote(sha1) + "\n";
+                } else {
+                    // Keep the rest, such as whether the mod is optional
+                    file = replaced.getFile();
+                    content = Files.toString(file, Charsets.UTF_8);
+                    content = PackImporter.setValue(content, "side", PackImporter.quote(side));
+                    content = replaceValue(content, "filename", filename);
+                    content = replaceValue(content, "url", url);
+                    content = replaceValue(content, "hash-format", "sha1");
+                    content = replaceValue(content, "hash", sha1);
+                }
+                PackwizMod mod = toml.readValue(content, PackwizMod.class);
+                if (!filename.equals(mod.getFilename()) || !url.equals(mod.getDownload().getUrl())
+                        || !sha1.equals(mod.getDownload().getHash())) {
+                    throw new IOException("Could not change " + file.getName() + ". Remove the mod and add it again.");
+                }
+                Files.createParentDirs(file);
+                Files.write(content, file, Charsets.UTF_8);
+                change.getNotes().add("Nobody knows what this file needs. If the game says that a mod is missing, add it too.");
+                change.getNotes().add("Update All can't update this file. Add the newer file with the same name instead.");
+            }
+        });
+    }
+
+    private static String replaceValue(String content, String key, String value) {
+        return Pattern.compile("(?m)^[ \\t]*" + Pattern.quote(key) + "[ \\t]*=.*$").matcher(content)
+                .replaceAll(Matcher.quoteReplacement(key + " = " + PackImporter.quote(value)));
+    }
+
     private static IOException alreadyAdded(Entry entry) {
         return new IOException(entry.getTitle() + " is in the pack already (" + entry.getPath() + "). " +
                 "Update it, or remove it first to use another source.");

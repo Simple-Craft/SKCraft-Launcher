@@ -53,6 +53,15 @@ and test the pack well, or update mods one by one. Pin a mod that has to keep it
 
 The first time, a virus scanner can hold packwiz up for a few minutes.
 
+### Your own jar, or one that is on no mod site
+
+In the **Mods** window, press **Add File** and choose the jar. Creator Tools uploads it and adds
+it to the pack, so you need an upload token (see below). To replace it with a newer version, add
+the new jar with the same name. Never put the jar itself in the pack folder: Git ignores it there,
+so the pack would be built without it.
+
+Anyone can download the file after that. Only add mods that you may share.
+
 ### When a mod has to be downloaded with a browser
 
 CurseForge only gives a mod to a program that has a key, and some authors allow no program at
@@ -135,7 +144,7 @@ of your own, and set it as `PACKS_UPLOAD_TOKEN` first. Keep it to yourself, and 
 # A CurseForge mod that the build could not download: use the path from the error
 python3 scripts/packs.py vendor ~/Downloads/some-mod-1.0.jar <hash>/some-mod-1.0.jar
 
-# A jar with no mod page: put it in the pack where it belongs, then
+# A jar with no mod page (Add File in Creator Tools does the same): put it in the pack where it belongs, then
 python3 scripts/packs.py vendor packs/<pack name>/mods/own-mod.jar
 ```
 

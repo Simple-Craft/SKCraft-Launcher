@@ -36,7 +36,7 @@ The launcher itself and the manifest format did not change.
 | Building without earlier builds | `launcher-builder` | With no pack index, the builder reads the published manifests to learn which objects are already in which pack file. |
 | `PackageListingBuilder` | `launcher-builder` | Writes `packages.json` without Creator Tools. |
 | `PackImporter` | `launcher-builder` | Turns an existing modpack, or a ServerPackCreator pack, into a packwiz pack. Used once per pack. |
-| Mods window | `creator-tools` | Adds, updates and removes mods without the command line. `PackEditor` in `launcher-builder` runs packwiz and puts the pack back when something fails. |
+| Mods window | `creator-tools` | Adds, updates and removes mods without the command line, also jars that are on no mod site. `PackEditor` in `launcher-builder` runs packwiz and puts the pack back when something fails. |
 | `launcher-server-sync` | its own module | Brings a server's files up to date before the server starts. |
 | [`upload-script/`](../upload-script/README.md) | this repository | Runs at Bunny. Takes vendored files from people with a token, so they don't need the storage password. |
 | `pack-repo-template/` | this repository | The contents of the modpack repository: workflows, the build and publish script, README. |

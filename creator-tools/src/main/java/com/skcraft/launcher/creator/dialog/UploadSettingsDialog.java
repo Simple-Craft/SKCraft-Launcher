@@ -28,6 +28,9 @@ import java.io.IOException;
 @Getter
 public class UploadSettingsDialog extends JDialog {
 
+    /** A label only knows how high it has to be when its text has a fixed width. */
+    private static final String TEXT_WIDTH = "<html><div style=\"width: 360px\">";
+
     private final JTextField urlText = new JTextField(40);
     private final JPasswordField tokenText = new JPasswordField(40);
     private final JLabel resultLabel = new JLabel(" ");
@@ -56,14 +59,14 @@ public class UploadSettingsDialog extends JDialog {
         tokenText.setComponentPopupMenu(TextFieldPopupMenu.INSTANCE);
 
         JPanel container = new JPanel(new MigLayout("insets dialog, fillx", "[][grow]"));
-        container.add(new JLabel("<html>Some mods can't be downloaded by a program, so the modpack's " +
+        container.add(new JLabel(TEXT_WIDTH + "Some mods can't be downloaded by a program, so the modpack's " +
                 "server keeps a copy. To add one you need a token of your own, from the person who runs the " +
-                "server. It is saved on this computer. Don't share it."), "span, growx, w 100:480, wrap unrel");
+                "server. It is saved on this computer. Don't share it."), "span, wrap unrel");
         container.add(new JLabel("Address:"));
         container.add(urlText, "growx, wrap");
         container.add(new JLabel("Token:"));
         container.add(tokenText, "growx, wrap");
-        container.add(resultLabel, "span, growx, w 100:480, wrap unrel");
+        container.add(resultLabel, "span, wrap unrel");
         container.add(testButton, "span, split 3, tag left, sizegroup bttn");
         container.add(saveButton, "tag ok, sizegroup bttn");
         container.add(cancelButton, "tag cancel, sizegroup bttn");
@@ -82,7 +85,7 @@ public class UploadSettingsDialog extends JDialog {
     }
 
     private void showResult(String text) {
-        resultLabel.setText("<html>" + SwingHelper.htmlEscape(text));
+        resultLabel.setText(TEXT_WIDTH + SwingHelper.htmlEscape(text));
         pack();
     }
 
