@@ -47,6 +47,7 @@ public class WelcomeController {
         this.creator = creator;
 
         initListeners();
+        dialog.getUpdateButton().showWhenFound(creator.getUpdateCheck());
 
         recentListModel = new RecentListModel(creator.getConfig().getRecentEntries());
         dialog.getRecentList().setModel(recentListModel);

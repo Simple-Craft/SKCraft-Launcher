@@ -115,6 +115,7 @@ public class PackManagerController {
         frame.setTitle("Modpack Creator - [" + workspaceDir.getAbsolutePath() + "]");
 
         initListeners();
+        frame.getUpdateButton().showWhenFound(creator.getUpdateCheck());
         loadWorkspace();
 
         Deferreds.makeDeferred(executor.submit(() -> {
