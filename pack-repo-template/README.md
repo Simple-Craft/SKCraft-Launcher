@@ -24,7 +24,36 @@ config.json               where to publish, and which version of the build tool 
 scripts/packs.py          builds and publishes; the workflows in .github/workflows run it
 ```
 
-## Changing a modpack
+## Changing a modpack without the command line
+
+You need [GitHub Desktop](https://desktop.github.com/), Java, and `creator-tools-<version>.jar`
+from the [launcher's releases](https://github.com/Simple-Craft/SKCraft-Launcher/releases).
+
+Once: in GitHub Desktop, choose **File > Clone repository** and pick this repository. Then
+open Creator Tools, press **Open Workspace** and choose the folder of the clone. Press **Add
+Existing** and choose `packs/<pack name>`.
+
+For each change:
+
+1. In GitHub Desktop, choose `main`, press **Fetch origin** and then **Pull origin**. Then make a
+   branch with **Branch > New branch**.
+2. In Creator Tools, select the pack and press **Mods**. Add, update or remove mods. Afterwards
+   it lists everything that changed, with what a mod brought along. **Undo** takes it all back.
+3. Press **Test** to play the pack. The first time, this downloads every mod.
+4. In GitHub Desktop, look at the changed files, write what you did, and press **Commit**, **Publish
+   branch** and **Create Pull Request**.
+5. On the pull request's page, wait for **Check packs** and read its summary: what players and
+   the server get. Once someone merges it, the pack is published.
+
+To add a mod, search for it, or paste the link of its page. Creator Tools looks on Modrinth
+first, also for a CurseForge link, because a program can download every file from there.
+
+**Update All** updates every mod that isn't pinned, which can be a lot at once. Read the list
+and test the pack well, or update mods one by one. Pin a mod that has to keep its version.
+
+The first time, a virus scanner can hold packwiz up for a few minutes.
+
+## Changing a modpack with packwiz
 
 You need [packwiz](https://packwiz.infra.link/installation/) and git. Run packwiz
 inside the pack's folder.
@@ -60,7 +89,8 @@ side = "server"   # the server only
 ```
 
 `packwiz modrinth add` fills this in from Modrinth, which is not always right.
-`packwiz curseforge add` always writes `both`. Check the side of every mod you add:
+`packwiz curseforge add` always writes `both`. Creator Tools uses packwiz, so the same goes
+for mods added there; **Set Side** changes it. Check the side of every mod you add:
 a client-only mod on the server can stop it from starting.
 
 A file that is not a mod is for one side when it is in a `_CLIENT` or `_SERVER`

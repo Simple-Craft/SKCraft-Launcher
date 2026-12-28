@@ -66,8 +66,9 @@ The workflow:
   `launcher-fancy-X.Y.Z.jar` to `versions/` and checks the CDN serves exactly that file.
   Only after that does it replace `latest.json` and confirm the change is live. Finally it
   creates a GitHub release with the jar attached, along with the two modpack tools
-  (`launcher-builder` and `launcher-server-sync`) and their `SHA256SUMS.txt`. Those are
-  what the modpack repository and the game servers download; see [PACKS.md](PACKS.md).
+  (`launcher-builder` and `launcher-server-sync`), Creator Tools, the packwiz builds that
+  Creator Tools downloads, and `SHA256SUMS.txt`. The modpack repository, the game servers
+  and the people who change packs download those; see [PACKS.md](PACKS.md).
 
 If a run fails before *Point latest.json at the new jar*, players are unaffected. Fix the
 problem and re-run the failed job, or delete the tag and push it again.

@@ -5,7 +5,8 @@ name: Release launcher
 # See docs/RELEASING.md.
 #
 # The GitHub release also gets the two tools that the modpack repository and
-# the game servers download: launcher-builder and launcher-server-sync.
+# the game servers download, launcher-builder and launcher-server-sync, and
+# Creator Tools with the packwiz builds that it downloads when it needs them.
 # See docs/PACKS.md.
 #
 # Needs, in the "production" environment's settings (alongside its required
@@ -94,15 +95,26 @@ jobs:
           UPDATE_URL: ${{ steps.meta.outputs.update_url }}
         run: .github/scripts/check-newer-version.sh "$UPDATE_URL" "$VERSION"
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.6'
+          cache: false
+
+      # Creator Tools only runs the packwiz whose hash is built into it
+      - name: Build packwiz
+        run: |
+          mkdir dist
+          .github/scripts/build-packwiz.sh dist "$RUNNER_TEMP/packwiz.properties" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+
       - name: Build and run tests
-        run: ./gradlew clean build --no-daemon
+        run: ./gradlew clean build --no-daemon "-PpackwizProperties=$RUNNER_TEMP/packwiz.properties"
 
       - name: Collect the launcher jar
         env:
           JAR: ${{ steps.meta.outputs.jar }}
         run: |
           set -euo pipefail
-          mkdir dist
           cp "launcher-fancy/build/libs/$JAR" dist/
           # Make sure it's the shadow jar with FlatLaf bundled, not the thin one
           unzip -l "dist/$JAR" | grep -q 'com/formdev/flatlaf/' || { echo "::error::$JAR doesn't bundle FlatLaf"; exit 1; }
@@ -114,15 +126,19 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
-          for tool in launcher-builder launcher-server-sync; do
+          # Creator Tools has a version of its own, but is released with the launcher
+          cp creator-tools/build/libs/creator-tools-*.jar "dist/creator-tools-$VERSION.jar"
+          for tool in launcher-builder launcher-server-sync creator-tools; do
             jar="$tool-$VERSION.jar"
-            cp "$tool/build/libs/$jar" dist/
+            [ -f "dist/$jar" ] || cp "$tool/build/libs/$jar" dist/
             # Make sure it's the shadow jar, which runs on its own. The list goes to a file first:
             # grep -q on a pipe stops reading early, which can fail the pipe.
             unzip -l "dist/$jar" > "$RUNNER_TEMP/jar-contents.txt"
             grep -q 'com/fasterxml/jackson/' "$RUNNER_TEMP/jar-contents.txt" || { echo "::error::$jar doesn't bundle its libraries"; exit 1; }
           done
-          (cd dist && sha256sum launcher-builder-*.jar launcher-server-sync-*.jar | tee SHA256SUMS.txt)
+          unzip -p "dist/creator-tools-$VERSION.jar" com/skcraft/launcher/creator/packwiz.properties \
+            | cmp - "$RUNNER_TEMP/packwiz.properties" || { echo "::error::Creator Tools doesn't have the hashes of packwiz"; exit 1; }
+          (cd dist && sha256sum launcher-builder-*.jar launcher-server-sync-*.jar creator-tools-*.jar packwiz-* | tee SHA256SUMS.txt)
 
       - uses: actions/upload-artifact@v4
         with:
@@ -219,7 +235,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" "dist/$JAR" \
-            "dist/launcher-builder-$VERSION.jar" "dist/launcher-server-sync-$VERSION.jar" dist/SHA256SUMS.txt \
+            "dist/launcher-builder-$VERSION.jar" "dist/launcher-server-sync-$VERSION.jar" \
+            "dist/creator-tools-$VERSION.jar" dist/packwiz-* dist/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" \
             --title "SGN Launcher $VERSION" \
             --generate-notes \
