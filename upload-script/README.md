@@ -29,7 +29,9 @@ value `sklauncher-test/vendor`. Remove it afterwards.
 ## People
 
 `python3 upload-script/new_token.py <name>` makes a token. It prints a secret to add in Bunny,
-which is only a hash, and the token to give to the person. Tokens never go in a repository.
+which is only a hash, and the token to give to the person. Tokens never go in a repository. The
+person fills theirs in under **Tools > Upload Settings** in Creator Tools, or sets it as
+`PACKS_UPLOAD_TOKEN` for `packs.py`.
 
 To remove a person, delete their `UPLOAD_TOKEN_<NAME>` in Bunny and publish the script again. To replace
 a token, make a new one with the same name. The script's log has the name of the person for

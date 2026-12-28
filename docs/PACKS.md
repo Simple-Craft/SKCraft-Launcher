@@ -272,7 +272,14 @@ not change keeps its published manifest and version.
 - **Everything in a pack is public**, the `_SERVER` files included. No
   passwords or tokens in the modpack repository.
 - **Mods that can't be downloaded by a program** have to be uploaded to the
-  vendored files once, by someone with an upload token or the storage password.
+  vendored files once, by someone with an upload token or the storage password. Creator
+  Tools opens the mod's page, finds the download by its hash, and uploads it. It does so by
+  itself only when CurseForge said that programs may not download the mod, which it can
+  only ask with a `CURSEFORGE_API_KEY`. Otherwise the person decides, after **Check packs**
+  names the mod.
+- **An upload token is saved in Creator Tools' own `config.json`**, in the *SKCraft
+  Modpack Creator* folder in Documents, as plain text. It is never put in a pack. If someone else
+  could have read it, replace it as `upload-script/README.md` says.
 - **Creator Tools downloads packwiz** from the launcher release it came with, and only
   runs it when its hash is the one built into the jar. packwiz has no releases, so
   `.github/scripts/build-packwiz.sh` builds a pinned commit. A Creator Tools built on

@@ -101,8 +101,13 @@ public class PackwizMaterializer implements ProgressObservable {
     public PackwizMaterializer(@NonNull File packDir, @NonNull File outputDir, @NonNull File cacheDir) {
         this.packDir = packDir;
         this.outputDir = outputDir;
-        this.modFetcher = new ModFetcher(new File(cacheDir, "files"));
+        this.modFetcher = createFetcher(cacheDir);
         this.loaderFetcher = new LoaderFetcher(cacheDir);
+    }
+
+    /** Get single mods, with the cache that a run uses. */
+    public static ModFetcher createFetcher(@NonNull File cacheDir) {
+        return new ModFetcher(new File(cacheDir, "files"));
     }
 
     /**
@@ -169,7 +174,7 @@ public class PackwizMaterializer implements ProgressObservable {
             hashes.save();
         }
         if (!missing.isEmpty()) {
-            throw new IOException(describeMissing(missing));
+            throw new MissingFilesException(new ArrayList<ModFetcher.MissingFileException>(missing), describeMissing(missing));
         }
 
         if (!published.isEmpty()) {
@@ -353,7 +358,8 @@ public class PackwizMaterializer implements ProgressObservable {
         StringBuilder text = new StringBuilder();
         text.append(missing.size()).append(" mod(s) could not be downloaded by a program, so the pack was not ")
                 .append("built. Download each one by hand and upload it to the vendored files at the path given ")
-                .append("(in the modpack repository: python3 scripts/packs.py vendor <the jar> <that path>):\n");
+                .append("(in the modpack repository: python3 scripts/packs.py vendor <the jar> <that path>), ")
+                .append("or select it in the Mods window of Creator Tools and press Upload:\n");
         int number = 0;
         for (ModFetcher.MissingFileException e : missing) {
             text.append("\n  ").append(++number).append(". ").append(e.getFilename())

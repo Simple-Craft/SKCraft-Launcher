@@ -7,6 +7,7 @@ package com.skcraft.launcher.creator.controller.task;
 
 import com.skcraft.concurrency.ProgressObservable;
 import com.skcraft.launcher.builder.packwiz.MaterializeOptions;
+import com.skcraft.launcher.builder.packwiz.ModFetcher;
 import com.skcraft.launcher.builder.packwiz.PackwizMaterializer;
 import com.skcraft.launcher.builder.packwiz.PublishedPack;
 import com.skcraft.launcher.creator.model.creator.Pack;
@@ -14,6 +15,7 @@ import com.skcraft.launcher.creator.model.creator.PackRepository;
 import lombok.NonNull;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.concurrent.Callable;
 
 /**
@@ -40,15 +42,25 @@ public class PackPreparer implements Callable<Pack>, ProgressObservable {
         if (!pack.isPackwiz()) return pack;
 
         PackwizMaterializer materializer = new PackwizMaterializer(pack.getDirectory(), pack.getProjectDir(), cacheDir);
-        PackRepository repository = PackRepository.find(pack.getDirectory());
-        if (repository != null) {
-            materializer.getModFetcher().setVendorUrl(repository.getVendorUrl());
-            materializer.getModFetcher().setPublishedPack(
-                    new PublishedPack(repository.getPublishedUrl(), pack.getDirectory().getName()));
-        }
+        configure(materializer.getModFetcher(), pack);
         this.materializer = materializer;
         materializer.materialize();
         return pack;
+    }
+
+    /** Get single mods of a pack, from the same places and the same cache. */
+    public static ModFetcher createFetcher(@NonNull Pack pack) throws IOException {
+        ModFetcher fetcher = PackwizMaterializer.createFetcher(new MaterializeOptions().getCacheDir());
+        configure(fetcher, pack);
+        return fetcher;
+    }
+
+    private static void configure(ModFetcher fetcher, Pack pack) throws IOException {
+        PackRepository repository = PackRepository.find(pack.getDirectory());
+        if (repository != null) {
+            fetcher.setVendorUrl(repository.getVendorUrl());
+            fetcher.setPublishedPack(new PublishedPack(repository.getPublishedUrl(), pack.getDirectory().getName()));
+        }
     }
 
     @Override

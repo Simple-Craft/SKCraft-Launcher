@@ -25,6 +25,8 @@ public class PackRepository {
     private final File directory;
     /** The folder with the manifests that players use. */
     private final String publishedUrl;
+    /** The address of the upload script, or empty if there is none yet. */
+    private final String uploadUrl;
 
     /** The folder of the mods that a person had to download. */
     public String getVendorUrl() {
@@ -51,7 +53,8 @@ public class PackRepository {
         CharMatcher slashes = CharMatcher.is('/');
         String host = slashes.trimTrailingFrom(config.path("cdnHost").asText(""));
         String prefix = slashes.trimFrom(config.path("prefix").asText(""));
-        return host.isEmpty() ? null : new PackRepository(root, prefix.isEmpty() ? host : host + "/" + prefix);
+        return host.isEmpty() ? null : new PackRepository(root, prefix.isEmpty() ? host : host + "/" + prefix,
+                config.path("uploadUrl").asText(""));
     }
 
 }

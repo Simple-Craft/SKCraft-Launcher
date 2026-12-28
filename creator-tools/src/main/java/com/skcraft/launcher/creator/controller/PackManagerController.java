@@ -43,6 +43,7 @@ import com.skcraft.launcher.swing.SwingHelper;
 import com.skcraft.launcher.util.MorePaths;
 import com.skcraft.launcher.util.SwingExecutor;
 import lombok.Getter;
+import lombok.extern.java.Log;
 
 import javax.swing.*;
 import java.awt.*;
@@ -58,8 +59,10 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
+import java.util.logging.Level;
 import java.util.regex.Pattern;
 
+@Log
 public class PackManagerController {
 
     private static final DateFormat VERSION_DATE_FORMAT = new SimpleDateFormat("yyyy-MM-dd-HH-mm-ss");
@@ -485,19 +488,7 @@ public class PackManagerController {
         frame.getCheckProblemsMenuItem().addActionListener(e -> {
             Optional<Pack> optional = getSelectedPack(true);
 
-            if (optional.isPresent()) {
-                Pack pack = optional.get();
-                PackPreparer preparer = new PackPreparer(pack);
-                ProblemChecker checker = new ProblemChecker(pack);
-                SettableProgress progress = new SettableProgress(preparer);
-                Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(preparer), executor)
-                        .thenTap(() -> progress.observe(checker))
-                        .thenRun(checker)
-                        .handleAsync(this::showProblems, (ex) -> {
-                        }, SwingExecutor.INSTANCE);
-                ProgressDialog.showProgress(frame, deferred, progress, "Checking modpack...", "Checking for problems...");
-                SwingHelper.addErrorDialogCallback(frame, deferred);
-            }
+            optional.ifPresent(this::checkProblems);
         });
 
         frame.getTestMenuItem().addActionListener(e -> {
@@ -593,24 +584,8 @@ public class PackManagerController {
                 DeployOptions options = DeployServerDialog.showDeployDialog(frame, lastServerDestDir);
 
                 if (options != null) {
-                    ConsoleFrame.showMessages();
-
-                    File destDir = options.getDestDir();
-                    destDir.mkdirs();
-                    lastServerDestDir = destDir;
-
-                    ServerDeploy deploy = new ServerDeploy(pack.getSourceDir(), options);
-                    PackPreparer preparer = new PackPreparer(pack);
-                    SettableProgress progress = new SettableProgress(preparer);
-                    Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(preparer), executor)
-                            .thenTap(() -> progress.observe(deploy))
-                            .thenRun(deploy)
-                            .handleAsync(r -> SwingHelper.showMessageDialog(frame, "Server deployment complete!", "Success", null, JOptionPane.INFORMATION_MESSAGE),
-                                    ex -> {
-                                    },
-                                    SwingExecutor.INSTANCE);
-                    ProgressDialog.showProgress(frame, deferred, progress, "Deploying files...", "Deploying server files...");
-                    SwingHelper.addErrorDialogCallback(frame, deferred);
+                    lastServerDestDir = options.getDestDir();
+                    deployServer(pack, options);
                 }
             }
         });
@@ -629,6 +604,9 @@ public class PackManagerController {
             ProgressDialog.showProgress(frame, deferred, new SettableProgress("Searching...", -1), "Searching for manifests...", "Searching for manifests...");
             SwingHelper.addErrorDialogCallback(frame, deferred);
         });
+
+        frame.getUploadSettingsMenuItem().addActionListener(e -> UploadSettingsDialog.showSettings(frame,
+                creator.getConfig(), findUploadUrl(), executor));
 
         frame.getVersionCheckMenuItem().addActionListener(e -> {
             Optional<Pack> optional = getSelectedPack(true);
@@ -681,7 +659,7 @@ public class PackManagerController {
     private void showMods(Pack pack) {
         try {
             PackModsDialog dialog = new PackModsDialog(frame, pack.getCachedConfig().getTitle());
-            new PackModsController(dialog, pack, new PackwizTool(creator.getDataDir()), executor).show(frame);
+            new PackModsController(dialog, pack, new PackwizTool(creator.getDataDir()), creator.getConfig(), executor).show(frame);
         } catch (IOException e) {
             SwingHelper.showErrorDialog(frame, "The mods window can't be opened.", "Error", e);
         }
@@ -822,6 +800,63 @@ public class PackManagerController {
         }
     }
 
+    /** The upload address that the repository of one of the packs names, or null. */
+    private String findUploadUrl() {
+        for (Pack pack : workspace.getPacks()) {
+            try {
+                PackRepository repository = PackRepository.find(pack.getDirectory());
+                if (repository != null && !repository.getUploadUrl().isEmpty()) return repository.getUploadUrl();
+            } catch (IOException e) {
+                log.log(Level.WARNING, "Can't read the settings of a repository", e);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Show the error of a task that prepares a pack. When mods are missing, a person can download
+     * them, and then the task is started again.
+     */
+    private void handleErrors(Pack pack, Deferred<?> deferred, Runnable retry) {
+        try {
+            MissingModsController.handleErrors(frame, deferred, PackPreparer.createFetcher(pack), creator.getConfig(),
+                    executor, retry);
+        } catch (IOException e) {
+            SwingHelper.addErrorDialogCallback(frame, deferred);
+        }
+    }
+
+    private void checkProblems(Pack pack) {
+        PackPreparer preparer = new PackPreparer(pack);
+        ProblemChecker checker = new ProblemChecker(pack);
+        SettableProgress progress = new SettableProgress(preparer);
+        Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(preparer), executor)
+                .thenTap(() -> progress.observe(checker))
+                .thenRun(checker)
+                .handleAsync(this::showProblems, (ex) -> {
+                }, SwingExecutor.INSTANCE);
+        ProgressDialog.showProgress(frame, deferred, progress, "Checking modpack...", "Checking for problems...");
+        handleErrors(pack, deferred, () -> checkProblems(pack));
+    }
+
+    private void deployServer(Pack pack, DeployOptions options) {
+        ConsoleFrame.showMessages();
+        options.getDestDir().mkdirs();
+
+        ServerDeploy deploy = new ServerDeploy(pack.getSourceDir(), options);
+        PackPreparer preparer = new PackPreparer(pack);
+        SettableProgress progress = new SettableProgress(preparer);
+        Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(preparer), executor)
+                .thenTap(() -> progress.observe(deploy))
+                .thenRun(deploy)
+                .handleAsync(r -> SwingHelper.showMessageDialog(frame, "Server deployment complete!", "Success", null, JOptionPane.INFORMATION_MESSAGE),
+                        ex -> {
+                        },
+                        SwingExecutor.INSTANCE);
+        ProgressDialog.showProgress(frame, deferred, progress, "Deploying files...", "Deploying server files...");
+        handleErrors(pack, deferred, () -> deployServer(pack, options));
+    }
+
     private void startTest(Pack pack, boolean online) {
         Session session;
 
@@ -838,6 +873,10 @@ public class PackManagerController {
             session = new OfflineSession("Player");
         }
 
+        startTest(pack, session);
+    }
+
+    private void startTest(Pack pack, Session session) {
         String version = generateVersionFromDate();
 
         PackPreparer preparer = new PackPreparer(pack);
@@ -859,7 +898,7 @@ public class PackManagerController {
                 .handleAsync(result -> ConsoleFrame.hideMessages(), ex -> {}, SwingExecutor.INSTANCE);
 
         ProgressDialog.showProgress(frame, deferred, progress, "Setting up test instance...", "Preparing files for launch...");
-        SwingHelper.addErrorDialogCallback(frame, deferred);
+        handleErrors(pack, deferred, () -> startTest(pack, session));
     }
 
     private void buildPack(Pack pack) {
@@ -867,21 +906,25 @@ public class PackManagerController {
         BuildOptions options = BuildDialog.showBuildDialog(frame, initialVersion, generateManifestName(pack), distDir);
 
         if (options != null) {
-            ConsoleFrame.showMessages();
-            PackBuilder builder = new PackBuilder(pack, options.getDestDir(), options.getVersion(), options.getManifestFilename(), false, true);
-            builder.setRepack(options.isRepack());
-            PackPreparer preparer = new PackPreparer(pack);
-            SettableProgress progress = new SettableProgress(preparer);
-            Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(preparer), executor)
-                    .thenTap(() -> progress.observe(builder))
-                    .thenRun(builder)
-                    .handleAsync(result -> {
-                        ConsoleFrame.hideMessages();
-                        SwingHelper.showMessageDialog(frame, builder.getUploadSummary(), "Success", null, JOptionPane.INFORMATION_MESSAGE);
-                    }, ex -> {}, SwingExecutor.INSTANCE);
-            ProgressDialog.showProgress(frame, deferred, progress, "Building modpack...", "Building modpack...");
-            SwingHelper.addErrorDialogCallback(frame, deferred);
+            buildPack(pack, options);
         }
+    }
+
+    private void buildPack(Pack pack, BuildOptions options) {
+        ConsoleFrame.showMessages();
+        PackBuilder builder = new PackBuilder(pack, options.getDestDir(), options.getVersion(), options.getManifestFilename(), false, true);
+        builder.setRepack(options.isRepack());
+        PackPreparer preparer = new PackPreparer(pack);
+        SettableProgress progress = new SettableProgress(preparer);
+        Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(preparer), executor)
+                .thenTap(() -> progress.observe(builder))
+                .thenRun(builder)
+                .handleAsync(result -> {
+                    ConsoleFrame.hideMessages();
+                    SwingHelper.showMessageDialog(frame, builder.getUploadSummary(), "Success", null, JOptionPane.INFORMATION_MESSAGE);
+                }, ex -> {}, SwingExecutor.INSTANCE);
+        ProgressDialog.showProgress(frame, deferred, progress, "Building modpack...", "Building modpack...");
+        handleErrors(pack, deferred, () -> buildPack(pack, options));
     }
 
     private void showProblems(List<Problem> problems) {

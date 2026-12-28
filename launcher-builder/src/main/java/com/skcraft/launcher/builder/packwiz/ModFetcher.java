@@ -37,6 +37,9 @@ public class ModFetcher {
 
     public static final String CURSEFORGE_KEY_ENV = "CURSEFORGE_API_KEY";
 
+    private static final String NOT_ALLOWED =
+            "CurseForge: the author of this mod doesn't allow other programs to download it";
+
     private final File cacheDir;
     /** The CurseForge API key, or null to skip the CurseForge API. */
     @Getter @Setter private String curseforgeApiKey;
@@ -80,7 +83,7 @@ public class ModFetcher {
                     "Add the mod again with a current packwiz to get a sha1 or sha512 hash.");
         }
 
-        File cached = new File(cacheDir, format + "/" + hash.substring(0, Math.min(2, hash.length())) + "/" + hash);
+        File cached = cachedFile(format, hash);
         if (cached.isFile()) {
             if (Files.hash(cached, hf).toString().equals(hash)) {
                 return cached;
@@ -90,6 +93,7 @@ public class ModFetcher {
         }
 
         List<String> problems = new ArrayList<String>();
+        boolean blocked = false;
 
         // 1. The URL in the file
         String url = Strings.emptyToNull(download.getUrl());
@@ -106,6 +110,7 @@ public class ModFetcher {
                 problems.add("CurseForge: " + CURSEFORGE_KEY_ENV + " is not set, so CurseForge was not asked");
             } else {
                 String curseforgeUrl = findCurseforgeUrl(curseforge, problems);
+                blocked = NOT_ALLOWED.equals(problems.isEmpty() ? null : problems.get(problems.size() - 1));
                 if (curseforgeUrl != null && tryDownload(curseforgeUrl, cached, hf, hash, problems)) {
                     return cached;
                 }
@@ -127,9 +132,37 @@ public class ModFetcher {
             problems.add("Vendored files: no vendor URL was given");
         }
 
-        String page = curseforge != null ? "https://www.curseforge.com/projects/" + curseforge.getProjectId() +
-                " (file " + curseforge.getFileId() + ")" : null;
-        throw new MissingFileException(filename, source, hash + "/" + filename, page, problems);
+        throw new MissingFileException(mod, source, format, hash, blocked, problems);
+    }
+
+    private File cachedFile(String format, String hash) {
+        return new File(cacheDir, format + "/" + hash.substring(0, Math.min(2, hash.length())) + "/" + hash);
+    }
+
+    /**
+     * Put a file that a person downloaded in the cache, where {@link #fetch} finds it.
+     *
+     * @param file the download, which is copied
+     * @return the file in the cache
+     * @throws IOException if it is another file than the missing one, or it can't be copied
+     */
+    public File store(@NonNull MissingFileException missing, @NonNull File file) throws IOException {
+        File cached = cachedFile(missing.getHashFormat(), missing.getHash());
+        cached.getParentFile().mkdirs();
+        File temp = File.createTempFile("store-", ".tmp", cached.getParentFile());
+        try {
+            Files.copy(file, temp);
+            if (!Files.hash(temp, hashFunction(missing.getHashFormat())).toString().equals(missing.getHash())) {
+                throw new IOException(file.getName() + " is not the file that the pack needs");
+            }
+            cached.delete();
+            if (!temp.renameTo(cached)) {
+                throw new IOException("could not move the file to " + cached.getAbsolutePath());
+            }
+            return cached;
+        } finally {
+            temp.delete();
+        }
     }
 
     /**
@@ -138,21 +171,70 @@ public class ModFetcher {
     @Getter
     public static class MissingFileException extends IOException {
         private final String filename;
+        /** The name of the mod. */
+        private final String modName;
         /** The .pw.toml that wants the file. */
         private final String source;
-        /** Where in the vendored files the file has to be uploaded: {@code <hash>/<filename>}. */
-        private final String vendorPath;
-        /** The mod's page, where a person can download the file, or null if it isn't known. */
-        private final String page;
+        private final String hashFormat;
+        private final String hash;
+        /** The CurseForge project and file, or null. */
+        private final PackwizMod.Curseforge curseforge;
+        /** Whether CurseForge said that only people may download the file. False when it was not asked. */
+        private final boolean blocked;
         private final List<String> problems;
 
-        MissingFileException(String filename, String source, String vendorPath, String page, List<String> problems) {
-            super(describe(filename, source, vendorPath, page, problems));
-            this.filename = filename;
+        MissingFileException(PackwizMod mod, String source, String hashFormat, String hash, boolean blocked,
+                             List<String> problems) {
+            super(describe(mod.getFilename(), source, hash + "/" + mod.getFilename(), page(mod.getCurseforge()), problems));
+            this.filename = mod.getFilename();
+            this.modName = Strings.isNullOrEmpty(mod.getName()) ? mod.getFilename() : mod.getName();
             this.source = source;
-            this.vendorPath = vendorPath;
-            this.page = page;
+            this.hashFormat = hashFormat;
+            this.hash = hash;
+            this.curseforge = mod.getCurseforge();
+            this.blocked = blocked;
             this.problems = problems;
+        }
+
+        /** Where in the vendored files the file has to be uploaded: {@code <hash>/<filename>}. */
+        public String getVendorPath() {
+            return hash + "/" + filename;
+        }
+
+        /** Where a person can download the file, in words, or null if it isn't known. */
+        public String getPage() {
+            return page(curseforge);
+        }
+
+        private static String page(PackwizMod.Curseforge curseforge) {
+            return curseforge != null ? projectPage(curseforge) + " (file " + curseforge.getFileId() + ")" : null;
+        }
+
+        private static String projectPage(PackwizMod.Curseforge curseforge) {
+            return "https://www.curseforge.com/projects/" + curseforge.getProjectId();
+        }
+
+        /** The mod's page, or null if it isn't known. */
+        public String getProjectPage() {
+            return curseforge != null ? projectPage(curseforge) : null;
+        }
+
+        /**
+         * The page that downloads this very file, or null if it isn't known. CurseForge needs the mod's name in
+         * the address. packwiz names the .pw.toml after it, but someone may have renamed that, so the page
+         * may not exist.
+         */
+        public String getDownloadPage() {
+            if (curseforge == null || !source.endsWith(PackwizMod.FILE_SUFFIX)) return null;
+            String slug = source.substring(source.lastIndexOf('/') + 1, source.length() - PackwizMod.FILE_SUFFIX.length());
+            String kind = source.startsWith("resourcepacks/") ? "texture-packs"
+                    : source.startsWith("shaderpacks/") ? "shaders" : "mc-mods";
+            try {
+                return "https://www.curseforge.com/minecraft/" + kind + "/" + encodePath(slug) + "/download/" +
+                        curseforge.getFileId();
+            } catch (IOException e) {
+                return null;
+            }
         }
 
         private static String describe(String filename, String source, String vendorPath, String page,
@@ -241,7 +323,7 @@ public class ModFetcher {
                 return url.asText();
             }
 
-            problems.add("CurseForge: the author of this mod doesn't allow other programs to download it");
+            problems.add(NOT_ALLOWED);
             return null;
         } catch (IOException e) {
             problems.add("CurseForge (" + api + "): " + e.getMessage());
@@ -249,7 +331,8 @@ public class ModFetcher {
         }
     }
 
-    static HashFunction hashFunction(String format) {
+    /** The function for a hash format of packwiz, or null if there is none here. */
+    public static HashFunction hashFunction(String format) {
         if ("sha1".equals(format)) return Hashing.sha1();
         if ("sha256".equals(format)) return Hashing.sha256();
         if ("sha512".equals(format)) return Hashing.sha512();
@@ -258,7 +341,7 @@ public class ModFetcher {
     }
 
     /** Encode a file name for use in a URL path, keeping it readable. */
-    static String encodePath(String filename) throws IOException {
+    public static String encodePath(String filename) throws IOException {
         StringBuilder encoded = new StringBuilder();
         for (String part : filename.split("/", -1)) {
             if (encoded.length() > 0) encoded.append('/');
