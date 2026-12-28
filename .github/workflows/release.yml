@@ -126,8 +126,6 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
-          # Creator Tools has a version of its own, but is released with the launcher
-          cp creator-tools/build/libs/creator-tools-*.jar "dist/creator-tools-$VERSION.jar"
           for tool in launcher-builder launcher-server-sync creator-tools; do
             jar="$tool-$VERSION.jar"
             [ -f "dist/$jar" ] || cp "$tool/build/libs/$jar" dist/

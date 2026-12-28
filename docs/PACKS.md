@@ -284,6 +284,9 @@ not change keeps its published manifest and version.
   runs it when its hash is the one built into the jar. packwiz has no releases, so
   `.github/scripts/build-packwiz.sh` builds a pinned commit. A Creator Tools built on
   your own computer uses the packwiz on your `PATH`.
+- **Creator Tools says when a newer one is out.** It asks GitHub for the latest release
+  when it starts, and shows an **Update to X.Y.Z** button that opens the download page. It
+  doesn't replace itself. Its version is the launcher's, from the root `build.gradle`.
 - **packwiz doesn't know that a mod can be in the pack from another site.** Adding a
   mod from Modrinth can write over, or duplicate, a library that came from CurseForge.
   The Mods window keeps the one that is in the pack. On the command line, look at the

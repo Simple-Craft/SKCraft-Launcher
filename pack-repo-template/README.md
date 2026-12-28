@@ -28,6 +28,8 @@ scripts/packs.py          builds and publishes; the workflows in .github/workflo
 
 You need [GitHub Desktop](https://desktop.github.com/), Java, and `creator-tools-<version>.jar`
 from the [launcher's releases](https://github.com/Simple-Craft/SKCraft-Launcher/releases).
+When a newer version is out, Creator Tools shows an **Update** button that opens its download
+page. Use the new file instead of the old one; your settings are kept.
 
 Once: in GitHub Desktop, choose **File > Clone repository** and pick this repository. Then
 open Creator Tools, press **Open Workspace** and choose the folder of the clone. Press **Add

@@ -9,6 +9,7 @@ package com.skcraft.launcher.creator.dialog;
 import com.jidesoft.swing.SearchableUtils;
 import com.jidesoft.swing.TableSearchable;
 import com.skcraft.launcher.creator.Creator;
+import com.skcraft.launcher.creator.swing.UpdateButton;
 import com.skcraft.launcher.swing.DefaultTable;
 import com.skcraft.launcher.swing.SwingHelper;
 import com.skcraft.launcher.swing.TableColumnAdjuster;
@@ -29,6 +30,7 @@ public class PackManagerFrame extends JFrame {
     @Getter private final JButton checkProblemsButton = new JButton("Check", SwingHelper.createIcon(Creator.class, "check.png"));
     @Getter private final JButton testButton = new JButton("Test", SwingHelper.createIcon(Creator.class, "test.png"));
     @Getter private final JButton buildButton = new JButton("Build", SwingHelper.createIcon(Creator.class, "build.png"));
+    @Getter private final UpdateButton updateButton = new UpdateButton();
 
     @Getter private final JMenuItem newPackMenuItem = new JMenuItem("New Pack...");
     @Getter private final JMenuItem newPackAtLocationMenuItem = new JMenuItem("New Pack at Location...");
@@ -110,6 +112,8 @@ public class PackManagerFrame extends JFrame {
         toolBar.addSeparator();
         toolBar.add(testButton);
         toolBar.add(buildButton);
+        toolBar.add(Box.createHorizontalGlue());
+        toolBar.add(updateButton);
 
         return toolBar;
     }

@@ -6,6 +6,8 @@
 
 package com.skcraft.launcher.creator;
 
+import com.google.common.base.Optional;
+import com.google.common.util.concurrent.ListenableFuture;
 import com.google.common.util.concurrent.ListeningExecutorService;
 import com.google.common.util.concurrent.MoreExecutors;
 import com.skcraft.launcher.Launcher;
@@ -14,6 +16,7 @@ import com.skcraft.launcher.creator.dialog.WelcomeDialog;
 import com.skcraft.launcher.creator.model.creator.CreatorConfig;
 import com.skcraft.launcher.creator.model.creator.RecentEntry;
 import com.skcraft.launcher.creator.model.creator.Workspace;
+import com.skcraft.launcher.creator.util.CreatorUpdate;
 import com.skcraft.launcher.persistence.Persistence;
 import com.skcraft.launcher.swing.SwingHelper;
 import lombok.Getter;
@@ -30,6 +33,8 @@ public class Creator {
     @Getter private final File dataDir;
     @Getter private final CreatorConfig config;
     @Getter private final ListeningExecutorService executor = MoreExecutors.listeningDecorator(Executors.newCachedThreadPool());
+    /** Checked once, when the program starts. */
+    @Getter private final ListenableFuture<Optional<CreatorUpdate>> updateCheck = executor.submit(() -> CreatorUpdate.check());
 
     public Creator() {
         this.dataDir = getAppDataDir();

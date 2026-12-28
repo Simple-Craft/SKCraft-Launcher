@@ -9,6 +9,7 @@ package com.skcraft.launcher.creator.dialog;
 import com.skcraft.launcher.creator.Creator;
 import com.skcraft.launcher.creator.model.creator.RecentEntry;
 import com.skcraft.launcher.creator.swing.BorderCellRenderer;
+import com.skcraft.launcher.creator.swing.UpdateButton;
 import com.skcraft.launcher.swing.SwingHelper;
 import lombok.Getter;
 import net.miginfocom.swing.MigLayout;
@@ -23,6 +24,7 @@ public class WelcomeDialog extends JFrame {
     @Getter private final JButton openButton = new JButton("Open Workspace...", SwingHelper.createIcon(Creator.class, "open_folder.png"));
     @Getter private final JButton helpButton = new JButton("Help");
     @Getter private final JButton aboutButton = new JButton("About");
+    @Getter private final UpdateButton updateButton = new UpdateButton();
     @Getter private final JButton quitButton = new JButton("Quit");
     @Getter private final JList<RecentEntry> recentList = new JList<>();
 
@@ -55,9 +57,10 @@ public class WelcomeDialog extends JFrame {
         container.add(recentScrollPane, "dock east, w 280, h 390");
 
         JPanel buttons = new JPanel();
-        buttons.setLayout(new MigLayout("insets 20", "[][]push[]"));
+        buttons.setLayout(new MigLayout("insets 20", "[][][]push[]"));
         buttons.add(helpButton);
         buttons.add(aboutButton);
+        buttons.add(updateButton);
         buttons.add(quitButton);
         container.add(buttons, "dock south");
 
