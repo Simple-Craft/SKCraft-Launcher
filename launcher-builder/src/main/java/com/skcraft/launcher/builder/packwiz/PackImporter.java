@@ -17,7 +17,6 @@ import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.hash.Hashing;
 import com.google.common.io.Files;
-import com.skcraft.launcher.util.HttpRequest;
 import com.skcraft.launcher.util.SimpleLogFormatter;
 import lombok.Data;
 import lombok.Getter;
@@ -27,8 +26,6 @@ import lombok.extern.java.Log;
 
 import java.io.File;
 import java.io.IOException;
-import java.net.URL;
-import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -69,13 +66,12 @@ import static com.skcraft.launcher.builder.packwiz.PackwizMod.SIDE_SERVER;
 @Log
 public class PackImporter {
 
-    public static final String MODRINTH_API_URL = "https://api.modrinth.com";
+    public static final String MODRINTH_API_URL = ModrinthClient.API_URL;
     /** Lists the jars that Modrinth didn't know, with their sides, until each one has a .pw.toml. */
     public static final String PENDING_FILENAME = "import-pending.json";
 
     private static final String CLIENT_DIR = "_CLIENT";
     private static final String SERVER_DIR = "_SERVER";
-    private static final int LOOKUP_BATCH = 100;
     private static final long LARGE_FILE = 1024 * 1024;
 
     /** Folders of a client instance that belong to the player or the launcher, not to the modpack. */
@@ -516,48 +512,18 @@ public class PackImporter {
         }
         if (hashes.isEmpty()) return;
 
-        String api = modrinthApiUrl + (modrinthApiUrl.endsWith("/") ? "" : "/");
         log.info("Asking Modrinth about " + hashes.size() + " file(s)...");
 
-        try {
-            for (int i = 0; i < hashes.size(); i += LOOKUP_BATCH) {
-                Map<String, Object> body = new LinkedHashMap<String, Object>();
-                body.put("hashes", hashes.subList(i, Math.min(hashes.size(), i + LOOKUP_BATCH)));
-                body.put("algorithm", "sha1");
+        ModrinthClient modrinth = new ModrinthClient(modrinthApiUrl);
+        versions.putAll(modrinth.findVersions(hashes));
 
-                JsonNode response = HttpRequest.post(new URL(api + "v2/version_files"))
-                        .bodyJson(body)
-                        .execute()
-                        .expectResponseCode(200)
-                        .returnContent()
-                        .asJson(JsonNode.class);
-
-                Iterator<Map.Entry<String, JsonNode>> it = response.fields();
-                while (it.hasNext()) {
-                    Map.Entry<String, JsonNode> entry = it.next();
-                    versions.put(entry.getKey().toLowerCase(), entry.getValue());
-                }
-            }
-
-            List<String> ids = new ArrayList<String>();
-            for (JsonNode version : versions.values()) {
-                String id = version.path("project_id").asText("");
-                if (!id.isEmpty() && !ids.contains(id)) ids.add(id);
-            }
-            for (int i = 0; i < ids.size(); i += LOOKUP_BATCH) {
-                String batch = json.writeValueAsString(ids.subList(i, Math.min(ids.size(), i + LOOKUP_BATCH)));
-                JsonNode response = HttpRequest.get(new URL(api + "v2/projects?ids=" + URLEncoder.encode(batch, "UTF-8")))
-                        .execute()
-                        .expectResponseCode(200)
-                        .returnContent()
-                        .asJson(JsonNode.class);
-
-                for (JsonNode project : response) {
-                    projects.put(project.path("id").asText(), project);
-                }
-            }
-        } catch (IOException e) {
-            throw new IOException("Could not ask Modrinth about the mods (" + api + "): " + e.getMessage(), e);
+        List<String> ids = new ArrayList<String>();
+        for (JsonNode version : versions.values()) {
+            String id = version.path("project_id").asText("");
+            if (!id.isEmpty()) ids.add(id);
+        }
+        for (JsonNode project : modrinth.findProjects(ids)) {
+            projects.put(project.path("id").asText(), project);
         }
     }
 
@@ -566,7 +532,8 @@ public class PackImporter {
 
         for (Candidate candidate : candidates) {
             JsonNode version = versions.get(candidate.sha1);
-            String url = version != null ? findUrl(version, candidate.sha1) : null;
+            JsonNode file = version != null ? ModrinthClient.findFile(version, candidate.sha1) : null;
+            String url = file != null ? file.path("url").asText() : null;
             String side = candidate.side;
 
             if (url != null) {
@@ -637,16 +604,6 @@ public class PackImporter {
             root.set("files", pending);
             json.writerWithDefaultPrettyPrinter().writeValue(new File(outputDir, PackImporter.PENDING_FILENAME), root);
         }
-    }
-
-    /** Find the URL of the file with a hash among the files of a Modrinth version. */
-    private static String findUrl(JsonNode version, String sha1) {
-        for (JsonNode file : version.path("files")) {
-            if (sha1.equalsIgnoreCase(file.path("hashes").path("sha1").asText())) {
-                return Strings.emptyToNull(file.path("url").asText(""));
-            }
-        }
-        return null;
     }
 
     // ------------------------------------------------------------------------
