@@ -43,6 +43,8 @@ public class ModFetcher {
     @Getter @Setter private String curseforgeApiUrl = "https://api.curseforge.com";
     /** The URL of the folder of vendored files, or null if there is none. */
     @Getter @Setter private String vendorUrl;
+    /** The published version of the pack, to get files from that need a key elsewhere, or null. */
+    @Getter @Setter private PublishedPack publishedPack;
     /** How many files had to be downloaded, as the rest were in the cache. */
     @Getter private int downloadCount;
 
@@ -110,7 +112,12 @@ public class ModFetcher {
             }
         }
 
-        // 3. Our own copy
+        // 3. The pack files that players use, which list their contents by SHA-1
+        if (publishedPack != null && "sha1".equals(format) && tryPublished(filename, cached, hash, problems)) {
+            return cached;
+        }
+
+        // 4. Our own copy
         if (vendorUrl != null) {
             String vendored = vendorUrl + (vendorUrl.endsWith("/") ? "" : "/") + hash + "/" + encodePath(filename);
             if (tryDownload(vendored, cached, hf, hash, problems)) {
@@ -190,6 +197,24 @@ public class ModFetcher {
             return false;
         } finally {
             if (temp != null) temp.delete();
+        }
+    }
+
+    private boolean tryPublished(String filename, File dest, String sha1, List<String> problems)
+            throws InterruptedException {
+        try {
+            File file = publishedPack.fetch(sha1, new File(cacheDir, "published"), filename);
+            if (file == null) {
+                problems.add("Published pack: no published version of the pack has this file");
+                return false;
+            }
+            dest.getParentFile().mkdirs();
+            Files.move(file, dest);
+            downloadCount++;
+            return true;
+        } catch (IOException e) {
+            problems.add("Published pack: " + e.getMessage());
+            return false;
         }
     }
 

@@ -4,5 +4,6 @@
 # What scripts/packs.py builds and downloads
 /build/
 
-# Creator Tools' list of packs and its test launcher, when this folder is opened as a workspace
-/.modpacks/
+# Creator Tools' list of packs, its test launcher and its builds, when a folder in here is opened as a workspace
+.modpacks/
+_upload/

@@ -14,6 +14,7 @@ import com.google.common.base.Charsets;
 import com.google.common.base.Strings;
 import com.google.common.collect.Lists;
 import com.google.common.io.Files;
+import com.skcraft.concurrency.ProgressObservable;
 import com.skcraft.launcher.builder.BuilderConfig;
 import com.skcraft.launcher.builder.BuilderOptions;
 import com.skcraft.launcher.builder.FeaturePattern;
@@ -60,7 +61,7 @@ import java.util.regex.Pattern;
  * {@code modpack.json} gets the game version from {@code pack.toml}.</p>
  */
 @Log
-public class PackwizMaterializer {
+public class PackwizMaterializer implements ProgressObservable {
 
     private static final String CLIENT_DIR = "_CLIENT";
     private static final String SERVER_DIR = "_SERVER";
@@ -68,8 +69,8 @@ public class PackwizMaterializer {
     /** A ServerPackCreator file that tells its start scripts which loader to install. */
     static final String VARIABLES_PATH = SERVER_DIR + "/variables.txt";
 
-    private final TomlMapper toml = new TomlMapper();
-    private final ObjectMapper json = new ObjectMapper()
+    private static final TomlMapper toml = new TomlMapper();
+    private static final ObjectMapper json = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
     private final File packDir;
@@ -91,6 +92,11 @@ public class PackwizMaterializer {
     /** The SHA-1 of mods whose .pw.toml has another hash. */
     @Setter private KnownHashes hashes = new KnownHashes(null);
     private PublishedFiles published;
+
+    /** For {@link #getProgress()}, which another thread asks. */
+    private volatile int modCount;
+    private volatile int modsDone;
+    private volatile String currentMod;
 
     public PackwizMaterializer(@NonNull File packDir, @NonNull File outputDir, @NonNull File cacheDir) {
         this.packDir = packDir;
@@ -153,10 +159,13 @@ public class PackwizMaterializer {
             throw new IOException("Could not delete " + publishedFile.getAbsolutePath());
         }
 
+        modsDone = 0;
+        modCount = countMods(packDir, "");
         log.info("Reading " + packDir.getAbsolutePath());
         try {
             walk(packDir, "");
         } finally {
+            currentMod = null;
             hashes.save();
         }
         if (!missing.isEmpty()) {
@@ -179,7 +188,7 @@ public class PackwizMaterializer {
         }
 
         stampVariables(new File(srcDir, VARIABLES_PATH), gameVersion, loaderType, pack.getLoaderVersion());
-        writeConfig(pack, gameVersion);
+        writeConfig(pack);
 
         log.info(String.format("Wrote %d file(s) to %s: %d for both sides, %d client-only and %d server-only " +
                         "from .pw.toml files (%d downloaded now, the rest were cached), and %d other file(s).",
@@ -207,6 +216,35 @@ public class PackwizMaterializer {
         }
     }
 
+    @Override
+    public double getProgress() {
+        return modCount > 0 ? Math.min(1, modsDone / (double) modCount) : -1;
+    }
+
+    @Override
+    public String getStatus() {
+        String mod = currentMod;
+        return mod != null ? "Getting mod " + Math.min(modsDone + 1, modCount) + " of " + modCount + ": " + mod
+                : "Preparing the files of the pack...";
+    }
+
+    private int countMods(File dir, String basePath) throws IOException {
+        int count = 0;
+        File[] files = dir.listFiles();
+        if (files == null) return 0;
+        for (File file : files) {
+            String path = basePath + file.getName();
+            if (file.isDirectory()) {
+                if (!file.getCanonicalPath().equals(outputDir.getCanonicalPath()) && !ignore.isIgnored(path, true)) {
+                    count += countMods(file, path + "/");
+                }
+            } else if (file.getName().endsWith(PackwizMod.FILE_SUFFIX) && !ignore.isIgnored(path, false)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     private void walk(File dir, String basePath) throws IOException, InterruptedException {
         File[] files = dir.listFiles();
         if (files == null) return;
@@ -220,6 +258,7 @@ public class PackwizMaterializer {
 
         for (File file : files) {
             String path = basePath + file.getName();
+            if (Thread.interrupted()) throw new InterruptedException();
 
             if (file.isDirectory()) {
                 // The output folder may be inside the pack folder, such as build/
@@ -228,7 +267,9 @@ public class PackwizMaterializer {
                 walk(file, path + "/");
             } else if (!ignore.isIgnored(path, false)) {
                 if (file.getName().endsWith(PackwizMod.FILE_SUFFIX)) {
+                    currentMod = file.getName().substring(0, file.getName().length() - PackwizMod.FILE_SUFFIX.length());
                     addMod(file, basePath, path);
+                    modsDone++;
                 } else {
                     write(file, path, path);
                     result.setPlainFileCount(result.getPlainFileCount() + 1);
@@ -397,11 +438,20 @@ public class PackwizMaterializer {
     }
 
     /**
-     * Write modpack.json: the pack's own settings, with the game version and the
-     * optional mods of the packwiz pack.
+     * Read the settings of a packwiz pack: its modpack.json, with the game version of its
+     * pack.toml, and the name of the pack where modpack.json has none.
+     *
+     * @param packDir the folder with pack.toml
+     * @return the settings, without the features that optional mods become
      */
-    private void writeConfig(PackwizPack pack, String gameVersion) throws IOException {
+    public static BuilderConfig readConfig(@NonNull File packDir) throws IOException {
+        PackwizPack pack = toml.readValue(new File(packDir, PackwizPack.FILENAME), PackwizPack.class);
+        return readConfig(packDir, pack);
+    }
+
+    private static BuilderConfig readConfig(File packDir, PackwizPack pack) throws IOException {
         File source = new File(packDir, BuilderOptions.DEFAULT_CONFIG_FILENAME);
+        String gameVersion = pack.getMinecraftVersion();
         BuilderConfig config;
 
         if (source.isFile()) {
@@ -422,6 +472,15 @@ public class PackwizMaterializer {
                     PackwizPack.FILENAME + " says " + gameVersion + ". Using " + gameVersion + ".");
         }
         config.setGameVersion(gameVersion);
+        return config;
+    }
+
+    /**
+     * Write modpack.json: the pack's own settings, with the game version and the
+     * optional mods of the packwiz pack.
+     */
+    private void writeConfig(PackwizPack pack) throws IOException {
+        BuilderConfig config = readConfig(packDir, pack);
 
         // Feature names are unique: an optional mod named like an existing feature joins it
         for (FeaturePattern added : features) {

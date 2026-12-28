@@ -276,9 +276,11 @@ not change keeps its published manifest and version.
   on those, and the mod has to be vendored with a `.pw.toml` that has a `sha1`.
 - **A pack is published under its folder name.** Renaming the folder makes a new
   pack for players and leaves the old manifest on the CDN.
-- **Creator Tools still works** for testing: open `build/materialized/<name>` with
-  Add Existing Pack. Its Build and upload steps are only for packs that are not
-  in the modpack repository.
+- **Creator Tools opens these packs** for testing: add `packs/<name>` with Add
+  Existing Pack. It downloads the mods into the workspace's `.modpacks/` folder.
+  A CurseForge mod that is already published comes from the published pack files,
+  so no key is needed for it. Its upload steps are only for packs that are not in
+  the modpack repository.
 
 Not yet tried against the real services, only against stand-ins on one computer:
 

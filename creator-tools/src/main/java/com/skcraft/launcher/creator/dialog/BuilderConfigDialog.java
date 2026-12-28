@@ -223,7 +223,18 @@ public class BuilderConfigDialog extends JDialog {
     }
 
     public static boolean showEditor(Window window, BuilderConfig config) {
+        return showEditor(window, config, false);
+    }
+
+    /**
+     * @param packwiz true for a packwiz pack, whose game version is in its pack.toml
+     */
+    public static boolean showEditor(Window window, BuilderConfig config, boolean packwiz) {
         BuilderConfigDialog dialog = new BuilderConfigDialog(window, config);
+        if (packwiz) {
+            dialog.gameVersionText.setEditable(false);
+            dialog.gameVersionText.setToolTipText("The game version of this pack is set in its pack.toml.");
+        }
         dialog.setVisible(true);
         return dialog.saved;
     }

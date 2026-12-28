@@ -447,10 +447,15 @@ public class PackManagerController {
 
             if (optional.isPresent()) {
                 Pack pack = optional.get();
-                File file = pack.getConfigFile();
-                BuilderConfig config = Persistence.read(file, BuilderConfig.class);
+                BuilderConfig config;
+                try {
+                    config = pack.readConfig();
+                } catch (IOException ex) {
+                    SwingHelper.showErrorDialog(frame, "Failed to read the settings of the modpack.", "Error", ex);
+                    return;
+                }
 
-                if (BuilderConfigDialog.showEditor(frame, config)) {
+                if (BuilderConfigDialog.showEditor(frame, config, pack.isPackwiz())) {
                     writeBuilderConfig(pack, config);
                     updatePackInWorkspace(pack);
                 }
@@ -467,10 +472,16 @@ public class PackManagerController {
             Optional<Pack> optional = getSelectedPack(true);
 
             if (optional.isPresent()) {
-                ProblemChecker checker = new ProblemChecker(optional.get());
-                Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(checker), executor)
+                Pack pack = optional.get();
+                PackPreparer preparer = new PackPreparer(pack);
+                ProblemChecker checker = new ProblemChecker(pack);
+                SettableProgress progress = new SettableProgress(preparer);
+                Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(preparer), executor)
+                        .thenTap(() -> progress.observe(checker))
+                        .thenRun(checker)
                         .handleAsync(this::showProblems, (ex) -> {
                         }, SwingExecutor.INSTANCE);
+                ProgressDialog.showProgress(frame, deferred, progress, "Checking modpack...", "Checking for problems...");
                 SwingHelper.addErrorDialogCallback(frame, deferred);
             }
         });
@@ -575,12 +586,16 @@ public class PackManagerController {
                     lastServerDestDir = destDir;
 
                     ServerDeploy deploy = new ServerDeploy(pack.getSourceDir(), options);
-                    Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(deploy), executor)
+                    PackPreparer preparer = new PackPreparer(pack);
+                    SettableProgress progress = new SettableProgress(preparer);
+                    Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(preparer), executor)
+                            .thenTap(() -> progress.observe(deploy))
+                            .thenRun(deploy)
                             .handleAsync(r -> SwingHelper.showMessageDialog(frame, "Server deployment complete!", "Success", null, JOptionPane.INFORMATION_MESSAGE),
                                     ex -> {
                                     },
                                     SwingExecutor.INSTANCE);
-                    ProgressDialog.showProgress(frame, deferred, deploy, "Deploying files...", "Deploying server files...");
+                    ProgressDialog.showProgress(frame, deferred, progress, "Deploying files...", "Deploying server files...");
                     SwingHelper.addErrorDialogCallback(frame, deferred);
                 }
             }
@@ -607,9 +622,16 @@ public class PackManagerController {
             if (optional.isPresent()) {
                 Pack pack = optional.get();
 
-                VersionCheckDialog dialog = new VersionCheckDialog(frame);
-                VersionCheckController controller = new VersionCheckController(dialog, executor);
-                    controller.showUpdates(pack.getModsDir(), pack.getCachedConfig().getGameVersion(), frame);
+                PackPreparer preparer = new PackPreparer(pack);
+                Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(preparer), executor)
+                        .handleAsync(prepared -> {
+                            VersionCheckDialog dialog = new VersionCheckDialog(frame);
+                            VersionCheckController controller = new VersionCheckController(dialog, executor);
+                            controller.showUpdates(pack.getModsDir(), pack.getCachedConfig().getGameVersion(), frame);
+                        }, ex -> {
+                        }, SwingExecutor.INSTANCE);
+                ProgressDialog.showProgress(frame, deferred, preparer, "Preparing modpack...", "Preparing modpack...");
+                SwingHelper.addErrorDialogCallback(frame, deferred);
             }
         });
 
@@ -713,7 +735,7 @@ public class PackManagerController {
 
         pack.setLocation(dir.getAbsolutePath());
 
-        if (pack.getConfigFile().exists()) {
+        if (pack.exists()) {
             if (SwingHelper.confirmDialog(frame, "There's already an existing modpack with that name, though " +
                     "it is not imported into this workspace. Would you like to import it and ignore " +
                     "the new modpack that you just entered?", "Conflict")) {
@@ -749,7 +771,7 @@ public class PackManagerController {
         Pack pack = new Pack();
         pack.setLocation(dir.getAbsolutePath());
 
-        if (pack.getConfigFile().exists()) {
+        if (pack.exists()) {
             if (createNew) {
                 if (SwingHelper.confirmDialog(frame, "There's already a modpack in that directory. Do you want to import it instead?", "Exists Already")) {
                     addPackToWorkspace(pack);
@@ -791,15 +813,18 @@ public class PackManagerController {
 
         String version = generateVersionFromDate();
 
+        PackPreparer preparer = new PackPreparer(pack);
         PackBuilder builder = new PackBuilder(pack, webRoot, version, "staging.json", false, false);
         InstanceList.Enumerator enumerator = launcher.getInstances().createEnumerator();
         TestLauncher instanceLauncher = new TestLauncher(launcher, frame, pack.getCachedConfig().getName(), session);
 
-        SettableProgress progress = new SettableProgress(builder);
+        SettableProgress progress = new SettableProgress(preparer);
 
         ConsoleFrame.showMessages();
 
-        Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(builder), executor)
+        Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(preparer), executor)
+                .thenTap(() -> progress.observe(builder))
+                .thenRun(builder)
                 .thenTap(() -> progress.set("Loading instance in test launcher...", -1))
                 .thenRun(enumerator)
                 .thenTap(() -> progress.set("Launching", -1))
@@ -818,12 +843,16 @@ public class PackManagerController {
             ConsoleFrame.showMessages();
             PackBuilder builder = new PackBuilder(pack, options.getDestDir(), options.getVersion(), options.getManifestFilename(), false, true);
             builder.setRepack(options.isRepack());
-            Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(builder), executor)
+            PackPreparer preparer = new PackPreparer(pack);
+            SettableProgress progress = new SettableProgress(preparer);
+            Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(preparer), executor)
+                    .thenTap(() -> progress.observe(builder))
+                    .thenRun(builder)
                     .handleAsync(result -> {
                         ConsoleFrame.hideMessages();
                         SwingHelper.showMessageDialog(frame, builder.getUploadSummary(), "Success", null, JOptionPane.INFORMATION_MESSAGE);
                     }, ex -> {}, SwingExecutor.INSTANCE);
-            ProgressDialog.showProgress(frame, deferred, builder, "Building modpack...", "Building modpack...");
+            ProgressDialog.showProgress(frame, deferred, progress, "Building modpack...", "Building modpack...");
             SwingHelper.addErrorDialogCallback(frame, deferred);
         }
     }
