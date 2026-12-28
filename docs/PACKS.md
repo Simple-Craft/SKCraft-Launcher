@@ -69,6 +69,13 @@ folder by hash. A file is looked for at its URL, then through the CurseForge API
 `CURSEFORGE_API_KEY`), then in the vendored files at
 `<CDN>/sklauncher/vendor/<hash>/<file name>`.
 
+The workflows add `--published`: a mod that the live manifests already have in a pack
+file is not downloaded. An empty file takes its place, and `published.json` tells the
+builder its hash, its size and where it is published. The result is the same as that of a
+full build. Manifests know files by their SHA-1 and Modrinth mods have a SHA-512, so
+`--hashes` names a file that remembers which SHA-1 belongs to which mod. Without that
+file, those mods are downloaded once more.
+
 In a server manifest, `_SERVER` folders are included and `_CLIENT` folders left
 out, the opposite of a player's manifest. It has no loader and no libraries, and
 it has no choices: an optional mod that is for both sides is always installed on
@@ -232,10 +239,11 @@ JVM flags for the server go in that `variables.txt` too.
 ```sh
 # A packwiz pack folder to a modpack folder
 java -cp builder.jar com.skcraft.launcher.builder.packwiz.PackwizMaterializer \
-    --pack packs/<name> --output build/<name> [--cache <folder>] [--vendor-url <URL>]
+    --pack packs/<name> --output build/<name> [--cache <folder>] [--vendor-url <URL>] \
+    [--published <folder of live manifests> --hashes <file>]
 
 # The manifests. With no packs/index.json in the output folder, the manifests in it say what is already packed.
-java -jar builder.jar --version <version> --input build/<name> --output out --manifest-dest out/<name>.json
+java -jar builder.jar --version <version> --input build/<name> --output out --manifest-dest out/<name>.json [--libraries-cache <folder>]
 java -jar builder.jar --version <version> --input build/<name> --output out --manifest-dest out/<name>-server.json --side server
 
 # packages.json from a list of manifests

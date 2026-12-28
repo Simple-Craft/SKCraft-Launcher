@@ -36,6 +36,7 @@ import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -283,7 +284,9 @@ def without_version(path):
     return manifest
 
 
-def build(ids):
+def build(ids, skip_published=False):
+    """Build packs. With skip_published, mods that a published pack file has are not downloaded. That gives
+    the same manifests and pack files much sooner, but a folder of the pack that can't be played."""
     known = pack_ids()
     for pack_id in ids:
         if pack_id not in known:
@@ -302,15 +305,18 @@ def build(ids):
         if LOCAL in version.split("-"):
             print(f"\npacks/{pack_id} has changes that are not committed, so this build has a version of "
                   f"its own: {version}", flush=True)
-        project = BUILD / "materialized" / pack_id
+        # In a folder of its own, so that nobody opens a pack without its mods in Creator Tools
+        project = BUILD / ("placeholders" if skip_published else "materialized") / pack_id
+        options = ["--published", LIVE, "--hashes", CACHE / "hashes.json"] if skip_published else []
         print(f"\n=== {pack_id} {version}: downloading the files of the pack ===", flush=True)
         java("-cp", jar, MATERIALIZER, "--pack", ROOT / "packs" / pack_id, "--output", project,
-             "--cache", CACHE, "--vendor-url", VENDOR_URL)
+             "--cache", CACHE, "--vendor-url", VENDOR_URL, *options)
 
         for side, name in (("client", f"{pack_id}.json"), ("server", f"{pack_id}-server.json")):
             print(f"\n=== {pack_id} {version}: building {name} ===", flush=True)
             output = java("-cp", jar, BUILDER, "--name", pack_id, "--version", version, "--side", side,
-                          "--input", project, "--output", OUT, "--manifest-dest", OUT / name)
+                          "--input", project, "--output", OUT, "--manifest-dest", OUT / name,
+                          "--libraries-cache", CACHE / "libraries")
             problems += [f"{name}: {line.strip()}" for line in output.splitlines() if "!! " in line]
 
             # A build that only changes the version is not a new version
@@ -456,6 +462,15 @@ def stored(path):
     return _listings[folder].get(name)
 
 
+def read_listings(paths):
+    """Read the listings of the folders that these files are in, a few at a time: each library has a folder
+    of its own, and asking for them one after the other takes most of a publish that changes little."""
+    folders = sorted({path.rpartition("/")[0] for path in paths} - set(_listings))
+    with ThreadPoolExecutor(8) as pool:
+        for folder, entries in zip(folders, pool.map(storage_list, folders)):
+            _listings[folder] = {e["ObjectName"]: e for e in entries if not e.get("IsDirectory")}
+
+
 def is_stored(path, file):
     """True if the storage zone has exactly this file at this path."""
     entry = stored(path)
@@ -548,6 +563,9 @@ def publish(dry_run):
     #    has the hash of its content in its name. One that is missing or not complete in the storage zone
     #    is uploaded again.
     uploaded = []
+    if has_storage():
+        read_listings([f"{PREFIX}/{p.relative_to(OUT).as_posix()}"
+                       for p in (OUT / "libraries").rglob("*") if p.is_file()])
     for folder, content_type in (("libraries", "application/java-archive"), ("packs", "application/octet-stream")):
         for file in sorted(p for p in (OUT / folder).rglob("*") if p.is_file()) if (OUT / folder).is_dir() else []:
             relative = file.relative_to(OUT).as_posix()
@@ -742,14 +760,18 @@ def check():
 # ---------------------------------------------------------------------------
 
 def main():
-    # The summary has characters that a Windows console can't always show
+    # The summary has characters that a Windows console can't always show. Each line is written right away,
+    # so that the times in a workflow's log are right.
     for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(encoding="utf-8", errors="replace")
+        stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
 
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("live")
-    commands.add_parser("build").add_argument("packs", nargs="*", help="the packs to build (default: all)")
+    build_parser = commands.add_parser("build")
+    build_parser.add_argument("packs", nargs="*", help="the packs to build (default: all)")
+    build_parser.add_argument("--skip-published", action="store_true",
+                              help="don't download the mods that are published already (for the workflows)")
     commands.add_parser("summary")
     commands.add_parser("publish").add_argument("--dry-run", action="store_true", help="only say what would be uploaded")
     vendor_parser = commands.add_parser("vendor")
@@ -765,7 +787,7 @@ def main():
     if args.command == "live":
         fetch_live()
     elif args.command == "build":
-        build(args.packs)
+        build(args.packs, args.skip_published)
     elif args.command == "summary":
         summary()
     elif args.command == "publish":

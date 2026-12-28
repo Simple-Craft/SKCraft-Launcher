@@ -30,6 +30,17 @@ public class MaterializeOptions {
                     "laid out as <hash>/<filename>")
     private String vendorUrl;
 
+    @Parameter(names = "--published",
+            description = "A folder of published manifests. A mod that their pack files have is not downloaded: " +
+                    "an empty file takes its place, and published.json says what it is. The result can only be " +
+                    "built, not played.")
+    private File publishedDir;
+
+    @Parameter(names = "--hashes",
+            description = "A file that remembers the SHA-1 of mods that have another kind of hash, which " +
+                    "--published needs to find them. It is updated with the mods this run downloads.")
+    private File hashesFile;
+
     @Parameter(names = {"--help", "-h"}, help = true)
     private boolean help;
 

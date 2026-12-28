@@ -9,6 +9,11 @@ name: Check packs
 on:
   pull_request:
   workflow_dispatch:
+    inputs:
+      full:
+        description: Download every mod instead of only the ones that are not published yet
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,19 +36,22 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # The mods that an earlier build downloaded, and the build tool
+      # The build tool, the mod loader and its libraries, and the hashes that tell which mods are published already.
+      # The mods themselves are not kept: only new ones are downloaded.
       - uses: actions/cache@v4
         with:
           path: |
-            build/cache
+            build/cache/hashes.json
+            build/cache/libraries
+            build/cache/loaders
             build/tools
-          key: packs-${{ hashFiles('packs/**/*.pw.toml', 'packs/*/pack.toml', 'config.json') }}
-          restore-keys: packs-
+          key: packs-published-${{ hashFiles('packs/**/*.pw.toml', 'packs/*/pack.toml', 'config.json') }}
+          restore-keys: packs-published-
 
       - name: Build
         env:
           CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
-        run: python3 scripts/packs.py build
+        run: python3 scripts/packs.py build ${{ !inputs.full && '--skip-published' || '' }}
 
       - name: Report
         run: python3 scripts/packs.py summary

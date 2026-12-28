@@ -12,11 +12,13 @@ import com.google.common.io.Files;
 import com.skcraft.launcher.model.modpack.FileInstall;
 import com.skcraft.launcher.model.modpack.Manifest;
 import lombok.NonNull;
+import lombok.Setter;
 import lombok.extern.java.Log;
 import org.apache.commons.io.FilenameUtils;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Map;
 
 /**
  * Walks a path and adds hashed path versions to the given
@@ -29,6 +31,13 @@ public class ClientFileCollector extends DirectoryWalker {
     private final PropertiesApplicator applicator;
     private final File destDir;
     private HashFunction hf = Hashing.sha1();
+    /**
+     * If set, files are not copied to the destination directory. Where each one is gets
+     * put in this map instead, by hash.
+     */
+    @Setter private Map<String, File> sources;
+    private PublishedFiles published = new PublishedFiles();
+    private File srcDir;
 
     /**
      * Create a new collector.
@@ -44,6 +53,18 @@ public class ClientFileCollector extends DirectoryWalker {
         this.destDir = destDir;
     }
 
+    /**
+     * Take the hash and size of some files from what is published, as only a
+     * placeholder of them is there.
+     *
+     * @param published the placeholders
+     * @param srcDir the directory that their paths are relative to
+     */
+    public void setPublished(@NonNull PublishedFiles published, @NonNull File srcDir) {
+        this.published = published;
+        this.srcDir = srcDir;
+    }
+
     @Override
     protected DirectoryBehavior getBehavior(@NonNull String name) {
         return getDirectoryBehavior(name);
@@ -56,8 +77,14 @@ public class ClientFileCollector extends DirectoryWalker {
             return;
         }
 
+        PublishedFiles.Entry known = srcDir != null ? published.get(srcDir, file) : null;
+        if (known != null && sources == null) {
+            throw new IOException(relPath + " is only a placeholder for a published file, so it can't be " +
+                    "written as a loose object. Make the project again with all its files.");
+        }
+
         FileInstall entry = new FileInstall();
-        String hash = Files.hash(file, hf).toString();
+        String hash = known != null ? known.getHash() : Files.hash(file, hf).toString();
         String to = FilenameUtils.separatorsToUnix(FilenameUtils.normalize(relPath));
         
         // url.txt override file
@@ -78,11 +105,15 @@ public class ClientFileCollector extends DirectoryWalker {
         entry.setHash(hash);
         entry.setLocation(location);
         entry.setTo(to);
-        entry.setSize(file.length());
+        entry.setSize(known != null ? known.getObject().getSize() : file.length());
         applicator.apply(entry);
-        destPath.getParentFile().mkdirs();
         ClientFileCollector.log.info(String.format("Adding %s from %s...", relPath, file.getAbsolutePath()));
-        if (copy) {
+        if (!copy || known != null) {
+            // Downloaded from its own URL, or already in a published pack file
+        } else if (sources != null) {
+            sources.put(hash, file);
+        } else {
+            destPath.getParentFile().mkdirs();
             Files.copy(file, destPath);
         }
         manifest.getTasks().add(entry);

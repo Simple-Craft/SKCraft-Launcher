@@ -73,6 +73,17 @@ public class ObjectPacker {
      * already published are not packed again.
      */
     @Getter @Setter private Manifest previousManifest;
+    /**
+     * Where the files of the modpack are, by hash. An object that is not in here is
+     * looked for in the objects directory.
+     */
+    @Getter @Setter private Map<String, File> sources = Collections.emptyMap();
+    /**
+     * Published objects whose files are not on this computer, by hash. They are used
+     * when the index doesn't have the object, such as a mod that moved from the
+     * players' files to the server's: the build of the players' files dropped it.
+     */
+    @Getter @Setter private Map<String, PackedObject> publishedObjects = Collections.emptyMap();
 
     public ObjectPacker(@NonNull File packsDir, @NonNull ObjectMapper mapper) {
         this.packsDir = packsDir;
@@ -154,7 +165,7 @@ public class ObjectPacker {
      */
     public PackResult pack(@NonNull Manifest manifest, @NonNull File objectsDir, @NonNull String packName)
             throws IOException {
-        Map<String, ObjectSource> needed = collectObjects(manifest, objectsDir);
+        Map<String, ObjectSource> needed = collectObjects(manifest, objectsDir, sources);
 
         // Objects still used by the other manifests sharing these packs
         Map<String, PackedObject> otherLive = new HashMap<String, PackedObject>();
@@ -183,7 +194,15 @@ public class ObjectPacker {
 
         List<ObjectSource> missing = new ArrayList<ObjectSource>();
         for (ObjectSource source : needed.values()) {
+            PackedObject published = publishedObjects.get(source.hash);
+            if (!repack && published != null && !baseIndex.getObjects().containsKey(source.hash)) {
+                baseIndex.getObjects().put(source.hash, published.copy());
+            }
             if (!baseIndex.getObjects().containsKey(source.hash)) {
+                if (!source.file.isFile()) {
+                    throw new IOException("Object " + source.hash + " (" + source.sortKey + ") is missing from " +
+                            source.file.getAbsolutePath());
+                }
                 missing.add(source);
             }
         }
@@ -303,13 +322,14 @@ public class ObjectPacker {
     /**
      * Find every object the manifest downloads from the objects directory.
      */
-    static Map<String, ObjectSource> collectObjects(Manifest manifest, File objectsDir) throws IOException {
+    static Map<String, ObjectSource> collectObjects(Manifest manifest, File objectsDir,
+                                                    Map<String, File> sources) throws IOException {
         Map<String, ObjectSource> needed = new TreeMap<String, ObjectSource>();
 
         for (ManifestEntry entry : manifest.getTasks()) {
             if (entry instanceof FileInstall) {
                 FileInstall file = (FileInstall) entry;
-                addObject(needed, objectsDir, file.getHash(), file.getLocation(), file.getTargetPath());
+                addObject(needed, objectsDir, sources, file.getHash(), file.getLocation(), file.getTargetPath());
             }
         }
 
@@ -319,7 +339,7 @@ public class ObjectPacker {
                 if (files == null) continue;
 
                 for (DownloadableFile file : files) {
-                    addObject(needed, objectsDir, file.getHash(), file.getLocation(),
+                    addObject(needed, objectsDir, sources, file.getHash(), file.getLocation(),
                             "~loaders/" + file.getName());
                 }
             }
@@ -328,8 +348,8 @@ public class ObjectPacker {
         return needed;
     }
 
-    private static void addObject(Map<String, ObjectSource> needed, File objectsDir, String hash,
-                                  String location, String sortKey) throws IOException {
+    private static void addObject(Map<String, ObjectSource> needed, File objectsDir,
+                                  Map<String, File> sources, String hash, String location, String sortKey) throws IOException {
         if (hash == null || location == null || isExternal(location)) {
             return; // Downloaded from its own URL (.url.txt)
         }
@@ -343,11 +363,8 @@ public class ObjectPacker {
             return;
         }
 
-        File file = new File(objectsDir, location);
-        if (!file.isFile()) {
-            throw new IOException("Object " + hash + " is missing from " + file.getAbsolutePath());
-        }
-
+        File source = sources.get(hash);
+        File file = source != null ? source : new File(objectsDir, location);
         needed.put(hash, new ObjectSource(hash, file, sortKey));
     }
 
