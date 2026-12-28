@@ -38,6 +38,7 @@ The launcher itself and the manifest format did not change.
 | `PackImporter` | `launcher-builder` | Turns an existing modpack, or a ServerPackCreator pack, into a packwiz pack. Used once per pack. |
 | Mods window | `creator-tools` | Adds, updates and removes mods without the command line. `PackEditor` in `launcher-builder` runs packwiz and puts the pack back when something fails. |
 | `launcher-server-sync` | its own module | Brings a server's files up to date before the server starts. |
+| [`upload-script/`](../upload-script/README.md) | this repository | Runs at Bunny. Takes vendored files from people with a token, so they don't need the storage password. |
 | `pack-repo-template/` | this repository | The contents of the modpack repository: workflows, the build and publish script, README. |
 
 [ferium](https://github.com/gorilla-devs/ferium) was looked at and not used: it
@@ -271,7 +272,7 @@ not change keeps its published manifest and version.
 - **Everything in a pack is public**, the `_SERVER` files included. No
   passwords or tokens in the modpack repository.
 - **Mods that can't be downloaded by a program** have to be uploaded to the
-  vendored files once, by someone with the storage password.
+  vendored files once, by someone with an upload token or the storage password.
 - **Creator Tools downloads packwiz** from the launcher release it came with, and only
   runs it when its hash is the one built into the jar. packwiz has no releases, so
   `.github/scripts/build-packwiz.sh` builds a pinned commit. A Creator Tools built on

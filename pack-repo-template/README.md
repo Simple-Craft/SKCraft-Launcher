@@ -112,7 +112,8 @@ The launcher shows optional mods as checkboxes when the modpack is installed.
 
 Some CurseForge authors don't let other programs download their mod, and some
 jars have no mod page at all. The build then stops with an error that names the
-file. A maintainer who has the storage password uploads the jar once:
+file. Someone with an upload token uploads the jar once. Ask a maintainer for a token
+of your own, and set it as `PACKS_UPLOAD_TOKEN` first. Keep it to yourself, and never commit it.
 
 ```sh
 # A CurseForge mod that the build could not download: use the path from the error
@@ -121,6 +122,9 @@ python3 scripts/packs.py vendor ~/Downloads/some-mod-1.0.jar <hash>/some-mod-1.0
 # A jar with no mod page: put it in the pack where it belongs, then
 python3 scripts/packs.py vendor packs/<pack name>/mods/own-mod.jar
 ```
+
+The upload script checks the jar against the hash, so a wrong download is refused. A token
+can only add such jars: the pack files and manifests are uploaded by GitHub alone.
 
 The second form writes the `.pw.toml` and deletes the jar. In a `_CLIENT` or
 `_SERVER` folder the mod stays for that side only.
