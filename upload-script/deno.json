@@ -1,0 +1,9 @@
+{
+  "imports": {
+    "@bunny.net/edgescript-sdk": "./test/bunny_sdk.ts"
+  },
+  "tasks": {
+    "test": "deno test --allow-net=127.0.0.1 --allow-env test/"
+  },
+  "lock": false
+}

@@ -18,6 +18,7 @@ Settings come from config.json. These environment variables change them:
     PACKS_PREFIX             publish to another folder on the CDN, to test without touching the live one
     LAUNCHER_BUILDER_JAR     use this launcher-builder jar instead of downloading the one in config.json
     CURSEFORGE_API_KEY       lets the build download mods that CurseForge only gives out through its API
+    PACKS_UPLOAD_TOKEN       your own upload token, to vendor a jar without the storage zone's password
     BUNNY_STORAGE_URL        the storage zone, such as https://ny.storage.bunnycdn.com/my-zone (publish, vendor, gc, check)
     BUNNY_STORAGE_PASSWORD   the storage zone's password (publish, vendor, gc, check)
 """
@@ -109,7 +110,7 @@ def request(url, method="GET", data=None, headers=None, allow=(404,)):
         except urllib.error.HTTPError as e:
             if e.code in allow:
                 return e.code, e.headers, b""
-            error = f"HTTP {e.code} {e.reason}"
+            error = f"HTTP {e.code} {e.reason} {e.read(500).decode('utf-8', 'replace').strip()}".rstrip()
             if e.code < 500 and e.code != 429:
                 break
         except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
@@ -629,6 +630,32 @@ def publish(dry_run):
 # vendor
 # ---------------------------------------------------------------------------
 
+def upload_with_token(jar, path):
+    """Give a jar to the upload script (upload-script/ in the launcher repository), which stores it."""
+    upload_url = (os.environ.get("PACKS_UPLOAD_URL") or CONFIG.get("uploadUrl") or "").rstrip("/")
+    if not upload_url.startswith(("https://", "http://127.0.0.1:")):
+        die("uploadUrl in config.json has to be the https address of the upload script")
+    url = f"{upload_url}/vendor/{url_path(path)}"
+    headers = {"Authorization": f"Bearer {os.environ['PACKS_UPLOAD_TOKEN'].strip()}"}
+
+    # Asking first also finds a wrong token or path before the whole file is sent
+    _, _, body = request(url, headers=headers, allow=())
+    answer = json.loads(body)
+    if answer["stored"]:
+        print(f"{path} was uploaded before")
+        return
+    if jar.stat().st_size > answer["maxBytes"]:
+        die(f"{jar.name} is larger than the {answer['maxBytes'] // 1_000_000} MB that can be uploaded")
+    print(f"Uploading {path} ({size_text(jar.stat().st_size)})", flush=True)
+    with open(jar, "rb") as f:
+        request(url, "PUT", f, {
+            **headers,
+            "X-SHA256": digest(jar, "sha256"),
+            "Content-Type": "application/java-archive",
+            "Content-Length": str(jar.stat().st_size),
+        }, allow=())
+
+
 def vendor(jar, destination):
     jar = Path(jar).resolve()
     if not jar.is_file():
@@ -636,7 +663,10 @@ def vendor(jar, destination):
 
     sha1 = digest(jar, "sha1")
     path = destination or f"{sha1}/{jar.name}"
-    put(jar, f"{VENDOR_PATH}/{path}", "application/java-archive")
+    if os.environ.get("PACKS_UPLOAD_TOKEN"):
+        upload_with_token(jar, path)
+    else:
+        put(jar, f"{VENDOR_PATH}/{path}", "application/java-archive")
     url = f"{VENDOR_URL}/{url_path(path)}"
     print(f"Uploaded to {url}")
 

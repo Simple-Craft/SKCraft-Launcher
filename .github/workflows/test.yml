@@ -47,3 +47,21 @@ jobs:
             **/build/reports/tests/
             **/build/test-results/
           retention-days: 14
+
+  upload-script:
+    name: Test the upload script
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Check and test
+        working-directory: upload-script
+        run: deno task test

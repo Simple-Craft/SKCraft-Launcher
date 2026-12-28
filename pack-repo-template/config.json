@@ -1,6 +1,7 @@
 {
   "cdnHost": "https://sgn-mc-modpacks.b-cdn.net",
   "prefix": "sklauncher",
+  "uploadUrl": "",
   "tools": {
     "repository": "Simple-Craft/SKCraft-Launcher",
     "version": "",
