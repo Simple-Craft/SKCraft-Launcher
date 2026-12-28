@@ -36,6 +36,7 @@ The launcher itself and the manifest format did not change.
 | Building without earlier builds | `launcher-builder` | With no pack index, the builder reads the published manifests to learn which objects are already in which pack file. |
 | `PackageListingBuilder` | `launcher-builder` | Writes `packages.json` without Creator Tools. |
 | `PackImporter` | `launcher-builder` | Turns an existing modpack, or a ServerPackCreator pack, into a packwiz pack. Used once per pack. |
+| Mods window | `creator-tools` | Adds, updates and removes mods without the command line. `PackEditor` in `launcher-builder` runs packwiz and puts the pack back when something fails. |
 | `launcher-server-sync` | its own module | Brings a server's files up to date before the server starts. |
 | `pack-repo-template/` | this repository | The contents of the modpack repository: workflows, the build and publish script, README. |
 
@@ -271,6 +272,14 @@ not change keeps its published manifest and version.
   passwords or tokens in the modpack repository.
 - **Mods that can't be downloaded by a program** have to be uploaded to the
   vendored files once, by someone with the storage password.
+- **Creator Tools downloads packwiz** from the launcher release it came with, and only
+  runs it when its hash is the one built into the jar. packwiz has no releases, so
+  `.github/scripts/build-packwiz.sh` builds a pinned commit. A Creator Tools built on
+  your own computer uses the packwiz on your `PATH`.
+- **packwiz doesn't know that a mod can be in the pack from another site.** Adding a
+  mod from Modrinth can write over, or duplicate, a library that came from CurseForge.
+  The Mods window keeps the one that is in the pack. On the command line, look at the
+  changed files before you commit.
 - **Hashes**: `sha1`, `sha256`, `sha512` and `md5` are checked. packwiz writes
   `murmur2` for the rare CurseForge file that has no other hash; the build stops
   on those, and the mod has to be vendored with a `.pw.toml` that has a `sha1`.

@@ -99,6 +99,17 @@ public class ModrinthClient {
         return get("version/" + encode(id));
     }
 
+    /** Get versions by their IDs. */
+    public List<JsonNode> findVersionsById(@NonNull Collection<String> ids) throws IOException, InterruptedException {
+        List<JsonNode> versions = new ArrayList<JsonNode>();
+        for (List<String> batch : batches(ids)) {
+            for (JsonNode version : get("versions?ids=" + encode(json.writeValueAsString(batch)))) {
+                versions.add(version);
+            }
+        }
+        return versions;
+    }
+
     /**
      * Search projects by name, for one Minecraft version.
      *
@@ -106,9 +117,23 @@ public class ModrinthClient {
      */
     public List<JsonNode> search(@NonNull String text, @NonNull String gameVersion)
             throws IOException, InterruptedException {
-        List<List<String>> facets = Collections.singletonList(Collections.singletonList("versions:" + gameVersion));
+        return search(text, gameVersion, null, null);
+    }
+
+    /**
+     * Search projects by name.
+     *
+     * @param type the kind of project, such as mod, resourcepack or shader, or null for any
+     * @param loader the mod loader it has to work with, or null for any
+     */
+    public List<JsonNode> search(@NonNull String text, @NonNull String gameVersion, String type, String loader)
+            throws IOException, InterruptedException {
+        List<List<String>> facets = new ArrayList<List<String>>();
+        facets.add(Collections.singletonList("versions:" + gameVersion));
+        if (type != null) facets.add(Collections.singletonList("project_type:" + type));
+        if (loader != null) facets.add(Collections.singletonList("categories:" + loader));
         List<JsonNode> hits = new ArrayList<JsonNode>();
-        for (JsonNode hit : get("search?limit=10&query=" + encode(text) + "&facets=" +
+        for (JsonNode hit : get("search?limit=20&query=" + encode(text) + "&facets=" +
                 encode(json.writeValueAsString(facets))).path("hits")) {
             hits.add(hit);
         }

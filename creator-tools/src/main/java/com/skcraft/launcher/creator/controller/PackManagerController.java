@@ -32,6 +32,7 @@ import com.skcraft.launcher.creator.dialog.DeployServerDialog.DeployOptions;
 import com.skcraft.launcher.creator.model.creator.*;
 import com.skcraft.launcher.creator.model.swing.PackTableModel;
 import com.skcraft.launcher.creator.server.TestServer;
+import com.skcraft.launcher.creator.util.PackwizTool;
 import com.skcraft.launcher.creator.server.TestServerBuilder;
 import com.skcraft.launcher.creator.swing.PackDirectoryFilter;
 import com.skcraft.launcher.dialog.*;
@@ -462,6 +463,19 @@ public class PackManagerController {
             }
         });
 
+        frame.getModsMenuItem().addActionListener(e -> {
+            Optional<Pack> optional = getSelectedPack(true);
+
+            optional.ifPresent(pack -> {
+                if (pack.isPackwiz()) {
+                    showMods(pack);
+                } else {
+                    SwingHelper.showErrorDialog(frame, "This modpack keeps its mods as files. Press Open, and add or " +
+                            "remove them in the src/mods folder.", "Not a packwiz pack");
+                }
+            });
+        });
+
         frame.getOpenFolderMenuItem().addActionListener(e -> {
             Optional<Pack> selectedPack = getSelectedPack(true);
 
@@ -622,16 +636,15 @@ public class PackManagerController {
             if (optional.isPresent()) {
                 Pack pack = optional.get();
 
-                PackPreparer preparer = new PackPreparer(pack);
-                Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(preparer), executor)
-                        .handleAsync(prepared -> {
-                            VersionCheckDialog dialog = new VersionCheckDialog(frame);
-                            VersionCheckController controller = new VersionCheckController(dialog, executor);
-                            controller.showUpdates(pack.getModsDir(), pack.getCachedConfig().getGameVersion(), frame);
-                        }, ex -> {
-                        }, SwingExecutor.INSTANCE);
-                ProgressDialog.showProgress(frame, deferred, preparer, "Preparing modpack...", "Preparing modpack...");
-                SwingHelper.addErrorDialogCallback(frame, deferred);
+                // NotEnoughMods doesn't know the game versions of these packs
+                if (pack.isPackwiz()) {
+                    showMods(pack);
+                    return;
+                }
+
+                VersionCheckDialog dialog = new VersionCheckDialog(frame);
+                VersionCheckController controller = new VersionCheckController(dialog, executor);
+                controller.showUpdates(pack.getModsDir(), pack.getCachedConfig().getGameVersion(), frame);
             }
         });
 
@@ -658,10 +671,20 @@ public class PackManagerController {
         SwingHelper.addActionListeners(frame.getNewPackButton(), frame.getNewPackMenuItem().getActionListeners());
         SwingHelper.addActionListeners(frame.getImportButton(), frame.getImportPackMenuItem().getActionListeners());
         SwingHelper.addActionListeners(frame.getEditConfigButton(), frame.getEditConfigMenuItem().getActionListeners());
+        SwingHelper.addActionListeners(frame.getModsButton(), frame.getModsMenuItem().getActionListeners());
         SwingHelper.addActionListeners(frame.getOpenFolderButton(), frame.getOpenFolderMenuItem().getActionListeners());
         SwingHelper.addActionListeners(frame.getCheckProblemsButton(), frame.getCheckProblemsMenuItem().getActionListeners());
         SwingHelper.addActionListeners(frame.getTestButton(), frame.getTestMenuItem().getActionListeners());
         SwingHelper.addActionListeners(frame.getBuildButton(), frame.getBuildMenuItem().getActionListeners());
+    }
+
+    private void showMods(Pack pack) {
+        try {
+            PackModsDialog dialog = new PackModsDialog(frame, pack.getCachedConfig().getTitle());
+            new PackModsController(dialog, pack, new PackwizTool(creator.getDataDir()), executor).show(frame);
+        } catch (IOException e) {
+            SwingHelper.showErrorDialog(frame, "The mods window can't be opened.", "Error", e);
+        }
     }
 
     private void popupPackMenu(Component component, int x, int y, Pack pack) {
@@ -670,6 +693,10 @@ public class PackManagerController {
 
         menuItem = new JMenuItem("Edit modpack.json...");
         menuItem.addActionListener(e -> frame.getEditConfigMenuItem().doClick());
+        popup.add(menuItem);
+
+        menuItem = new JMenuItem("Mods...");
+        menuItem.addActionListener(e -> frame.getModsMenuItem().doClick());
         popup.add(menuItem);
 
         menuItem = new JMenuItem("Open Directory");

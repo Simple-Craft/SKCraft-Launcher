@@ -24,6 +24,7 @@ public class PackManagerFrame extends JFrame {
     @Getter private final JButton newPackButton = new JButton("New Pack", SwingHelper.createIcon(Creator.class, "new.png"));
     @Getter private final JButton importButton = new JButton("Add Existing", SwingHelper.createIcon(Creator.class, "import.png"));
     @Getter private final JButton editConfigButton = new JButton("Modify", SwingHelper.createIcon(Creator.class, "edit.png"));
+    @Getter private final JButton modsButton = new JButton("Mods", SwingHelper.createIcon(Creator.class, "pack_icon.png"));
     @Getter private final JButton openFolderButton = new JButton("Open", SwingHelper.createIcon(Creator.class, "open_folder.png"));
     @Getter private final JButton checkProblemsButton = new JButton("Check", SwingHelper.createIcon(Creator.class, "check.png"));
     @Getter private final JButton testButton = new JButton("Test", SwingHelper.createIcon(Creator.class, "test.png"));
@@ -38,6 +39,7 @@ public class PackManagerFrame extends JFrame {
     @Getter private final JMenuItem deletePackItem = new JMenuItem("Delete Pack Forever...");
     @Getter private final JMenuItem quitMenuItem = new JMenuItem("Exit");
     @Getter private final JMenuItem editConfigMenuItem = new JMenuItem("Edit modpack.json...");
+    @Getter private final JMenuItem modsMenuItem = new JMenuItem("Mods...");
     @Getter private final JMenuItem openFolderMenuItem = new JMenuItem("Open Directory");
     @Getter private final JMenuItem checkProblemsMenuItem = new JMenuItem("Scan for Problems...");
     @Getter private final JMenuItem testMenuItem = new JMenuItem("Test");
@@ -101,6 +103,7 @@ public class PackManagerFrame extends JFrame {
         toolBar.add(importButton);
         toolBar.addSeparator();
         toolBar.add(editConfigButton);
+        toolBar.add(modsButton);
         toolBar.add(openFolderButton);
         toolBar.add(checkProblemsButton);
         toolBar.addSeparator();
@@ -152,6 +155,7 @@ public class PackManagerFrame extends JFrame {
         menu.setMnemonic('e');
         menuBar.add(menu);
         menu.add(editConfigMenuItem);
+        menu.add(modsMenuItem);
         menu.add(openFolderMenuItem);
         menu.addSeparator();
         menu.add(checkProblemsMenuItem);

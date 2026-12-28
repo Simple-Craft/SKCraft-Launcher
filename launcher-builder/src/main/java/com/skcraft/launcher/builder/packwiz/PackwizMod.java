@@ -30,6 +30,8 @@ public class PackwizMod {
     private String name;
     private String filename;
     private String side = SIDE_BOTH;
+    /** Whether packwiz leaves the mod out when it updates every mod. */
+    private boolean pin;
     private Download download = new Download();
     private Option option;
     private Update update;

@@ -787,15 +787,29 @@ public class PackImporter {
 
     /** Set the side in the text of a .pw.toml, keeping the rest of the file as it is. */
     static String setSide(String content, String side) {
-        String line = "side = " + quote(side);
+        return setValue(content, "side", quote(side));
+    }
+
+    /**
+     * Set a value above the first table in the text of a .pw.toml, keeping the rest of the file as it is.
+     *
+     * @param value the value as TOML, or null to remove it
+     */
+    static String setValue(String content, String key, String value) {
         Matcher table = Pattern.compile("(?m)^\\s*\\[").matcher(content);
         int end = table.find() ? table.start() : content.length();
 
-        Matcher existing = Pattern.compile("(?m)^side[ \\t]*=.*$").matcher(content);
+        Matcher existing = Pattern.compile("(?m)^" + Pattern.quote(key) + "[ \\t]*=.*$").matcher(content);
         if (existing.find() && existing.start() < end) {
-            return content.substring(0, existing.start()) + line + content.substring(existing.end());
+            if (value != null) {
+                return content.substring(0, existing.start()) + key + " = " + value + content.substring(existing.end());
+            }
+            return content.substring(0, existing.start()) +
+                    content.substring(existing.end()).replaceFirst("^\\r?\\n", "");
         }
+        if (value == null) return content;
 
+        String line = key + " = " + value;
         Matcher filename = Pattern.compile("(?m)^filename[ \\t]*=.*$").matcher(content);
         if (filename.find() && filename.start() < end) {
             return content.substring(0, filename.end()) + "\n" + line + content.substring(filename.end());

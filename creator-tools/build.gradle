@@ -21,9 +21,17 @@ dependencies {
 processResources {
     // The filter reads the version, so a version change must re-run this task
     inputs.property('version', project.version)
-    filesMatching('**/*.properties') {
+    filesMatching('**/creator.properties') {
         filter {
             it.replace('${project.version}', project.version)
+        }
+    }
+
+    // The release workflow says which packwiz to download. Without it, the installed one is used.
+    if (project.hasProperty('packwizProperties')) {
+        from(file(project.property('packwizProperties'))) {
+            into 'com/skcraft/launcher/creator'
+            rename { 'packwiz.properties' }
         }
     }
 }
