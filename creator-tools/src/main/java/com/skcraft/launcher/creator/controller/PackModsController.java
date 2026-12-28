@@ -5,41 +5,63 @@
 
 package com.skcraft.launcher.creator.controller;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.google.common.hash.Hashing;
+import com.google.common.io.Files;
 import com.google.common.util.concurrent.ListeningExecutorService;
 import com.skcraft.concurrency.Deferred;
 import com.skcraft.concurrency.Deferreds;
 import com.skcraft.concurrency.ProgressObservable;
 import com.skcraft.concurrency.SettableProgress;
+import com.skcraft.launcher.builder.packwiz.JarName;
+import com.skcraft.launcher.builder.packwiz.MissingFilesException;
+import com.skcraft.launcher.builder.packwiz.ModFetcher;
 import com.skcraft.launcher.builder.packwiz.ModrinthClient;
 import com.skcraft.launcher.builder.packwiz.PackEditor;
 import com.skcraft.launcher.builder.packwiz.PackwizCommand;
 import com.skcraft.launcher.builder.packwiz.PackwizMod;
 import com.skcraft.launcher.builder.packwiz.PackwizPack;
+import com.skcraft.launcher.creator.controller.task.PackPreparer;
+import com.skcraft.launcher.creator.dialog.AddFileDialog;
 import com.skcraft.launcher.creator.dialog.AddModDialog;
 import com.skcraft.launcher.creator.dialog.PackChangeDialog;
 import com.skcraft.launcher.creator.dialog.PackModsDialog;
+import com.skcraft.launcher.creator.dialog.UploadSettingsDialog;
+import com.skcraft.launcher.creator.model.creator.CreatorConfig;
 import com.skcraft.launcher.creator.model.creator.Pack;
+import com.skcraft.launcher.creator.model.creator.PackRepository;
 import com.skcraft.launcher.creator.model.swing.PackModTableModel;
 import com.skcraft.launcher.creator.util.PackwizTool;
+import com.skcraft.launcher.creator.util.UploadClient;
 import com.skcraft.launcher.dialog.ProgressDialog;
 import com.skcraft.launcher.swing.SwingHelper;
 import com.skcraft.launcher.util.SwingExecutor;
 
+import lombok.Data;
+import lombok.extern.java.Log;
+
 import javax.swing.*;
+import javax.swing.filechooser.FileNameExtensionFilter;
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.logging.Level;
+import java.util.zip.ZipException;
 
 /**
  * Adds, updates and removes the mods of a packwiz pack.
  */
+@Log
 public class PackModsController {
 
     private final PackModsDialog dialog;
     private final Pack pack;
     private final PackwizTool tool;
+    private final CreatorConfig config;
     private final ListeningExecutorService executor;
     private final ModrinthClient modrinth = new ModrinthClient(ModrinthClient.API_URL);
     private PackEditor editor;
@@ -72,10 +94,12 @@ public class PackModsController {
         PackEditor.Change run(PackEditor editor) throws Exception;
     }
 
-    public PackModsController(PackModsDialog dialog, Pack pack, PackwizTool tool, ListeningExecutorService executor) {
+    public PackModsController(PackModsDialog dialog, Pack pack, PackwizTool tool, CreatorConfig config,
+                             ListeningExecutorService executor) {
         this.dialog = dialog;
         this.pack = pack;
         this.tool = tool;
+        this.config = config;
         this.executor = executor;
     }
 
@@ -124,11 +148,32 @@ public class PackModsController {
                 dialog.getPinButton(), dialog.getUnpinButton()}) {
             button.setEnabled(count > 0);
         }
+        boolean curseforge = count > 0;
+        for (PackEditor.Entry entry : getSelected()) {
+            curseforge &= entry.getMod().getCurseforge() != null;
+        }
+        dialog.getUploadButton().setEnabled(curseforge);
     }
 
     private void initListeners() {
         dialog.getModsTable().getSelectionModel().addListSelectionListener(e -> updateButtons());
         dialog.getAddButton().addActionListener(e -> add());
+        dialog.getAddFileButton().addActionListener(e -> {
+            JFileChooser chooser = new JFileChooser();
+            chooser.setDialogTitle("Add a mod's jar");
+            chooser.setAcceptAllFileFilterUsed(false);
+            chooser.setFileFilter(new FileNameExtensionFilter("Mods (*.jar)", "jar"));
+            if (chooser.showOpenDialog(dialog) == JFileChooser.APPROVE_OPTION) addFile(chooser.getSelectedFile());
+        });
+        dialog.getUploadButton().addActionListener(e -> {
+            List<PackEditor.Entry> selected = getSelected();
+            String what = selected.size() == 1 ? selected.get(0).getMod().getFilename() : selected.size() + " mods";
+            if (SwingHelper.confirmDialog(dialog, "Upload " + what + "? This is only needed for mods that Check packs " +
+                    "says it can't download. Anyone will be able to download the copy.", "Upload")
+                    && (config.canUpload() || askUploadSettings())) {
+                upload(selected);
+            }
+        });
         dialog.getUpdateButton().addActionListener(e -> {
             PackEditor.Entry entry = getSelected().get(0);
             if (entry.getMod().isPin()) {
@@ -160,6 +205,128 @@ public class PackModsController {
             List<PackEditor.Entry> selected = getSelected();
             edit("Unpinning...", editor -> editor.setPinned(selected, false), false);
         });
+    }
+
+    /** What is known about a jar that a person chose. */
+    @Data
+    private static class ChosenFile {
+        private final String name;
+        private final String sha1;
+        /** The version and project on Modrinth that have this very file, or null. */
+        private final JsonNode version;
+        private final JsonNode project;
+    }
+
+    private ChosenFile inspect(File file) throws IOException, InterruptedException {
+        String name;
+        try {
+            name = JarName.find(file);
+        } catch (ZipException e) {
+            throw new IOException(file.getName() + " is not a jar, or it is damaged.", e);
+        }
+        String sha1 = Files.hash(file, Hashing.sha1()).toString();
+        JsonNode version = null;
+        JsonNode project = null;
+        try {
+            version = modrinth.findVersions(Collections.singletonList(sha1)).get(sha1);
+            if (version != null) {
+                List<JsonNode> projects = modrinth.findProjects(Collections.singletonList(version.path("project_id").asText()));
+                if (!projects.isEmpty()) project = projects.get(0);
+            }
+        } catch (IOException e) {
+            log.log(Level.WARNING, "Can't look on Modrinth for " + file.getName(), e);
+        }
+        return new ChosenFile(name, sha1, version, project);
+    }
+
+    /** Add a jar that isn't on a mod site. */
+    void addFile(File file) {
+        SettableProgress progress = new SettableProgress("Looking at " + file.getName() + "...", -1);
+        Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(() -> inspect(file)), executor)
+                .handleAsync(chosen -> addFile(file, chosen), ex -> {}, SwingExecutor.INSTANCE);
+        ProgressDialog.showProgress(dialog, deferred, progress, "Add File", progress.getStatus());
+        SwingHelper.addErrorDialogCallback(dialog, deferred);
+    }
+
+    private void addFile(File file, ChosenFile chosen) {
+        if (chosen.getProject() != null) {
+            String title = chosen.getProject().path("title").asText();
+            if (SwingHelper.confirmDialog(dialog, "Modrinth has this very file, as " + title + ". Add it from there? " +
+                    "Then it can be updated, and nothing has to be uploaded.", "On Modrinth")) {
+                edit("Adding " + title + " and what it needs...", editor -> editor.addFromModrinth(chosen.getProject(),
+                        chosen.getVersion().path("id").asText()), true);
+                return;
+            }
+        }
+
+        AddFileDialog fileDialog = new AddFileDialog(dialog, file.getName(), chosen.getName());
+        if (!fileDialog.ask() || !(config.canUpload() || askUploadSettings())) return;
+        String name = fileDialog.getModName();
+        String side = fileDialog.getSide();
+        String status = "Uploading " + file.getName() + "...";
+        SettableProgress progress = new SettableProgress(status, -1);
+        edit(progress, status, editor -> {
+            PackRepository repository = PackRepository.find(pack.getDirectory());
+            if (repository == null) {
+                throw new IOException("This pack is not in a modpack repository, so there is no server to keep the file.");
+            }
+            // Nothing is uploaded when it can't be added
+            editor.findReplaced(name, file.getName());
+            new UploadClient(config.getUploadUrl(), config.getUploadToken()).upload(file, chosen.getSha1(),
+                    file.getName(), sent -> progress.set(status, sent));
+            progress.set("Adding " + name + "...", -1);
+            return editor.addFile(name, file.getName(), chosen.getSha1(), repository.getVendorUrl() + "/" +
+                    chosen.getSha1() + "/" + ModFetcher.encodePath(file.getName()), side);
+        }, true);
+    }
+
+    private boolean askUploadSettings() {
+        String url = null;
+        try {
+            PackRepository repository = PackRepository.find(pack.getDirectory());
+            if (repository != null) url = repository.getUploadUrl();
+        } catch (IOException ignored) {
+            // Then the person has to fill the address in
+        }
+        return UploadSettingsDialog.showSettings(dialog, config, url, executor) && config.canUpload();
+    }
+
+    private void upload(List<PackEditor.Entry> entries) {
+        ModFetcher fetcher;
+        UploadClient client;
+        try {
+            fetcher = PackPreparer.createFetcher(pack);
+            client = new UploadClient(config.getUploadUrl(), config.getUploadToken());
+        } catch (IOException e) {
+            SwingHelper.showErrorDialog(dialog, e.getMessage(), "Error", e);
+            return;
+        }
+
+        SettableProgress progress = new SettableProgress("Getting the files...", -1);
+        Deferred<?> deferred = Deferreds.makeDeferred(executor.submit(() -> {
+            List<File> files = new ArrayList<File>();
+            List<ModFetcher.MissingFileException> missing = new ArrayList<ModFetcher.MissingFileException>();
+            for (PackEditor.Entry entry : entries) {
+                try {
+                    files.add(fetcher.fetch(entry.getMod(), entry.getPath()));
+                } catch (ModFetcher.MissingFileException e) {
+                    missing.add(e);
+                }
+            }
+            if (!missing.isEmpty()) throw new MissingFilesException(missing, "Some mods have to be downloaded first.");
+
+            int uploaded = 0;
+            for (int i = 0; i < files.size(); i++) {
+                PackwizMod mod = entries.get(i).getMod();
+                if (client.upload(files.get(i), mod.getDownload().getHash().toLowerCase(), mod.getFilename(),
+                        sent -> progress.set("Uploading " + mod.getFilename() + "...", sent))) uploaded++;
+            }
+            return uploaded;
+        }), executor).handleAsync(uploaded -> SwingHelper.showMessageDialog(dialog, uploaded == 0
+                ? "The server had a copy already." : "Uploaded. Run Check packs again on the pull request's page.",
+                "Upload", null, JOptionPane.INFORMATION_MESSAGE), ex -> {}, SwingExecutor.INSTANCE);
+        ProgressDialog.showProgress(dialog, deferred, progress, "Uploading...", "Getting the files...");
+        MissingModsController.handleErrors(dialog, deferred, fetcher, config, executor, () -> upload(entries));
     }
 
     private void add() {
@@ -194,6 +361,10 @@ public class PackModsController {
      * @param report whether to show what changed, for changes that can do more than was asked
      */
     private void edit(String status, Edit edit, boolean report) {
+        edit(new WaitProgress(status), status, edit, report);
+    }
+
+    private void edit(ProgressObservable progress, String status, Edit edit, boolean report) {
         Deferred<PackEditor.Change> deferred = Deferreds.makeDeferred(executor.submit(() -> edit.run(editor)), executor)
                 .handleAsync(change -> {
                     reload();
@@ -207,7 +378,7 @@ public class PackModsController {
                         reload();
                     }
                 }, ex -> {}, SwingExecutor.INSTANCE);
-        ProgressDialog.showProgress(dialog, deferred, new WaitProgress(status), "Changing the pack...", status);
+        ProgressDialog.showProgress(dialog, deferred, progress, "Changing the pack...", status);
         SwingHelper.addErrorDialogCallback(dialog, deferred);
     }
 

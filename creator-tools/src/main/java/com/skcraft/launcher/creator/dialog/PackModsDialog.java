@@ -25,6 +25,7 @@ public class PackModsDialog extends JDialog {
     private final JTable modsTable = new DefaultTable();
     private final JLabel countLabel = new JLabel(" ");
     private final JButton addButton = new JButton("Add...");
+    private final JButton addFileButton = new JButton("Add File...");
     private final JButton updateButton = new JButton("Update");
     private final JButton updateAllButton = new JButton("Update All");
     private final JButton removeButton = new JButton("Remove...");
@@ -32,6 +33,7 @@ public class PackModsDialog extends JDialog {
     private final JButton sideButton = new JButton("Set Side");
     private final JButton pinButton = new JButton("Pin");
     private final JButton unpinButton = new JButton("Unpin");
+    private final JButton uploadButton = new JButton("Upload...");
     private final JButton closeButton = new JButton("Close");
 
     public PackModsDialog(Window parent, String title) {
@@ -45,20 +47,24 @@ public class PackModsDialog extends JDialog {
     private void initComponents() {
         modsTable.setAutoCreateRowSorter(true);
         modsTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        addFileButton.setToolTipText("Add a jar that isn't on Modrinth or CurseForge");
         updateButton.setToolTipText("Get the newest version of the selected mod for this pack");
         updateAllButton.setToolTipText("Get the newest version of every mod that isn't pinned");
         pinButton.setToolTipText("Leave the selected mods out of Update All");
+        uploadButton.setToolTipText("Give the server a copy of a CurseForge mod that Check packs can't download");
         sideCombo.setToolTipText("client: only players get it. server: only servers get it.");
 
         JPanel container = new JPanel(new MigLayout("insets dialog, fill", "", "[][grow][]"));
-        container.add(addButton, "split 9");
+        container.add(addButton, "split 11");
+        container.add(addFileButton, "gapright unrel");
         container.add(updateButton);
         container.add(updateAllButton);
         container.add(removeButton, "gapright unrel");
         container.add(sideCombo);
         container.add(sideButton, "gapright unrel");
         container.add(pinButton);
-        container.add(unpinButton, "wrap");
+        container.add(unpinButton, "gapright unrel");
+        container.add(uploadButton, "wrap");
         container.add(SwingHelper.wrapScrollPane(modsTable), "grow, w 600:950, h 250:480, wrap");
         container.add(countLabel, "split 2, growx, pushx");
         container.add(closeButton);

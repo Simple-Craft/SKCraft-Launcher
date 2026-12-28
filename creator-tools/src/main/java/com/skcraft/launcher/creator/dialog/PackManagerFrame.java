@@ -53,6 +53,7 @@ public class PackManagerFrame extends JFrame {
     @Getter private final JMenuItem generatePackagesMenuItem = new JMenuItem("Generate packages.json...");
     @Getter private final JMenuItem openOutputFolderMenuItem = new JMenuItem("Open Upload Folder");
     @Getter private final JMenuItem versionCheckMenuItem = new JMenuItem("Check for Mod Updates");
+    @Getter private final JMenuItem uploadSettingsMenuItem = new JMenuItem("Upload Settings...");
     @Getter private final JMenuItem openWorkspaceFolderMenuItem = new JMenuItem("Open Workspace Folder");
     @Getter private final JMenuItem openLauncherFolderMenuItem = new JMenuItem("Open Test Launcher Folder");
     @Getter private final JMenuItem openWebRootMenuItem = new JMenuItem("Open Test Web Server Folder");
@@ -189,6 +190,7 @@ public class PackManagerFrame extends JFrame {
         menu.setMnemonic('t');
         menuBar.add(menu);
         menu.add(versionCheckMenuItem);
+        menu.add(uploadSettingsMenuItem);
         menu.addSeparator();
         menu.add(openWorkspaceFolderMenuItem);
         menu.add(openLauncherFolderMenuItem);

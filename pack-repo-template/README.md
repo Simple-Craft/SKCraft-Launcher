@@ -53,6 +53,30 @@ and test the pack well, or update mods one by one. Pin a mod that has to keep it
 
 The first time, a virus scanner can hold packwiz up for a few minutes.
 
+### Your own jar, or one that is on no mod site
+
+In the **Mods** window, press **Add File** and choose the jar. Creator Tools uploads it and adds
+it to the pack, so you need an upload token (see below). To replace it with a newer version, add
+the new jar with the same name. Never put the jar itself in the pack folder: Git ignores it there,
+so the pack would be built without it.
+
+Anyone can download the file after that. Only add mods that you may share.
+
+### When a mod has to be downloaded with a browser
+
+CurseForge only gives a mod to a program that has a key, and some authors allow no program at
+all. When you press **Test**, Creator Tools lists the new mods that it can't get. Select one,
+press **Download in Browser**, and download the file. Creator Tools recognizes it in your
+Downloads folder. When all of them are there, press **Continue**.
+
+GitHub has a key, so it gets most of these mods itself. If **Check packs** says on your pull
+request that it can't download one, the server needs a copy:
+
+1. Ask a maintainer for an upload token, and fill it in under **Tools > Upload Settings**. This is
+   only needed once. Keep the token to yourself.
+2. Select the mod in the **Mods** window and press **Upload**.
+3. On the pull request's page, run **Check packs** again.
+
 ## Changing a modpack with packwiz
 
 You need [packwiz](https://packwiz.infra.link/installation/) and git. Run packwiz
@@ -112,14 +136,15 @@ The launcher shows optional mods as checkboxes when the modpack is installed.
 
 Some CurseForge authors don't let other programs download their mod, and some
 jars have no mod page at all. The build then stops with an error that names the
-file. Someone with an upload token uploads the jar once. Ask a maintainer for a token
+file. Someone with an upload token uploads the jar once, with the **Upload** button in
+Creator Tools (see above) or on the command line. Ask a maintainer for a token
 of your own, and set it as `PACKS_UPLOAD_TOKEN` first. Keep it to yourself, and never commit it.
 
 ```sh
 # A CurseForge mod that the build could not download: use the path from the error
 python3 scripts/packs.py vendor ~/Downloads/some-mod-1.0.jar <hash>/some-mod-1.0.jar
 
-# A jar with no mod page: put it in the pack where it belongs, then
+# A jar with no mod page (Add File in Creator Tools does the same): put it in the pack where it belongs, then
 python3 scripts/packs.py vendor packs/<pack name>/mods/own-mod.jar
 ```
 

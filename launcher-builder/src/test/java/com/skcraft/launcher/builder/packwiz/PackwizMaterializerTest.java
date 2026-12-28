@@ -310,14 +310,44 @@ class PackwizMaterializerTest {
         materializer.getModFetcher().setCurseforgeApiUrl(server.getBaseUrl().toString());
         materializer.getModFetcher().setVendorUrl(server.url("vendor/").toString());
 
-        IOException e = assertThrows(IOException.class, materializer::materialize);
+        MissingFilesException e = assertThrows(MissingFilesException.class, materializer::materialize);
         assertTrue(e.getMessage().contains("doesn't allow"), e.getMessage());
         assertTrue(e.getMessage().contains(hash + "/blocked mod-1.0.jar"), e.getMessage());
+        assertEquals(1, e.getFiles().size());
+        ModFetcher.MissingFileException missing = e.getFiles().get(0);
+        assertTrue(missing.isBlocked());
+        assertEquals("Blocked", missing.getModName());
+        assertEquals("https://www.curseforge.com/projects/1", missing.getProjectPage());
+        assertEquals("https://www.curseforge.com/minecraft/mc-mods/blocked/download/2", missing.getDownloadPage());
 
         // Once someone uploads it by hand, the build works
         TestFiles.write(new File(web, "vendor/" + hash + "/blocked mod-1.0.jar"), data);
         materializer.materialize();
         assertArrayEquals(data, TestFiles.read(new File(output, "src/mods/blocked mod-1.0.jar")));
+    }
+
+    @Test
+    void downloadOfAPersonIsUsed() throws Exception {
+        byte[] data = TestFiles.randomBytes(random, 5000);
+        write("resourcepacks/pretty.pw.toml", "filename = \"pretty.zip\"\n\n[download]\nhash-format = \"sha1\"\n" +
+                "hash = \"" + TestFiles.sha1(data) + "\"\nmode = \"metadata:curseforge\"\n\n" +
+                "[update]\n[update.curseforge]\nfile-id = 2\nproject-id = 1\n");
+        PackwizMaterializer materializer = materializer();
+        materializer.getModFetcher().setCurseforgeApiKey(null);
+        MissingFilesException e = assertThrows(MissingFilesException.class, materializer::materialize);
+        ModFetcher.MissingFileException missing = e.getFiles().get(0);
+        assertFalse(missing.isBlocked(), "CurseForge was not asked");
+        assertEquals("https://www.curseforge.com/minecraft/texture-packs/pretty/download/2", missing.getDownloadPage());
+
+        File other = TestFiles.write(new File(temp, "downloads/other.zip"), new byte[]{1});
+        assertThrows(IOException.class, () -> materializer.getModFetcher().store(missing, other));
+        assertThrows(MissingFilesException.class, materializer::materialize);
+
+        File download = TestFiles.write(new File(temp, "downloads/pretty (1).zip"), data);
+        materializer.getModFetcher().store(missing, download);
+        materializer.materialize();
+        assertArrayEquals(data, TestFiles.read(new File(output, "src/resourcepacks/pretty.zip")));
+        assertArrayEquals(data, TestFiles.read(download), "the download stays where it is");
     }
 
     @Test

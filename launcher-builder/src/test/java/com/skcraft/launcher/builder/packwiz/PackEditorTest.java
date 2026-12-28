@@ -246,4 +246,55 @@ class PackEditorTest {
         assertEquals(2, editor.list().size());
     }
 
+    @Test
+    void addsAndReplacesAFileOfAPerson() throws Exception {
+        Map<String, String> before = tree();
+        PackEditor.Change change = editor.addFile("My \"Own\" Mod", "own-1.jar", "aa11", "https://cdn/aa11/own-1.jar", "client");
+        assertEquals(Collections.singletonList("my-own-mod"), ids(change.getAdded()));
+        PackwizMod mod = find("my-own-mod").getMod();
+        assertEquals("My \"Own\" Mod", mod.getName());
+        assertEquals("client", mod.getSide());
+        assertEquals("sha1", mod.getDownload().getHashFormat());
+
+        // A newer file under the same name keeps the other settings
+        String path = "mods/my-own-mod.pw.toml";
+        write(pack, path, tree().get(new File(pack, path).getPath()) + "\n[option]\noptional = true\n");
+        change = editor.addFile("My Own Mod", "own-$2.jar", "bb22", "https://cdn/bb22/own-$2.jar", "both");
+        assertEquals(Collections.singletonList("my-own-mod"), ids(change.getChanged()));
+        assertTrue(change.getAdded().isEmpty());
+        mod = find("my-own-mod").getMod();
+        assertEquals("own-$2.jar", mod.getFilename());
+        assertEquals("https://cdn/bb22/own-$2.jar", mod.getDownload().getUrl());
+        assertEquals("bb22", mod.getDownload().getHash());
+        assertEquals("both", mod.getSide());
+        assertTrue(mod.isOptional());
+
+        // Mods from a site are not replaced, and two files can't have the same name
+        assertThrows(IOException.class, () -> editor.addFile("Alpha", "x.jar", "cc", "https://cdn/x", "both"));
+        assertThrows(IOException.class, () -> editor.addFile("Other", "alpha-1.jar", "cc", "https://cdn/x", "both"));
+        editor.remove(Collections.singletonList(find("my-own-mod")));
+        assertEquals(before.keySet(), tree().keySet());
+    }
+
+    @Test
+    void readsTheNameFromTheJar() throws Exception {
+        assertEquals("Neo Name", JarName.find(jar("a-1.0.jar", "META-INF/neoforge.mods.toml",
+                "modLoader=\"javafml\"\n[[mods]]\nmodId=\"a\"\ndisplayName=\"Neo Name\"\n")));
+        assertEquals("Fabric Name", JarName.find(jar("b-1.0.jar", "fabric.mod.json", "{\"name\": \"Fabric Name\"}")));
+        assertEquals("my-mod", JarName.find(jar("my-mod-1.21.1-2.0.jar", "META-INF/mods.toml",
+                "[[mods]]\ndisplayName=\"${mod_name}\"\n")));
+        assertEquals("broken", JarName.find(jar("broken-v3.jar", "fabric.mod.json", "{")));
+        write(temp, "text.jar", "not a jar");
+        assertThrows(IOException.class, () -> JarName.find(new File(temp, "text.jar")));
+    }
+
+    private File jar(String filename, String path, String content) throws IOException {
+        File file = new File(temp, filename);
+        try (java.util.zip.ZipOutputStream out = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(file))) {
+            out.putNextEntry(new java.util.zip.ZipEntry(path));
+            out.write(content.getBytes("UTF-8"));
+        }
+        return file;
+    }
+
 }
