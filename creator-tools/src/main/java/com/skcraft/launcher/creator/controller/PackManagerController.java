@@ -820,8 +820,8 @@ public class PackManagerController {
      */
     private void handleErrors(Pack pack, Deferred<?> deferred, Runnable retry) {
         try {
-            MissingModsController.handleErrors(frame, deferred, PackPreparer.createFetcher(pack), creator.getConfig(),
-                    executor, retry);
+            MissingModsController.handleErrors(frame, deferred, pack, new PackwizTool(creator.getDataDir()),
+                    creator.getConfig(), executor, retry);
         } catch (IOException e) {
             SwingHelper.addErrorDialogCallback(frame, deferred);
         }

@@ -316,6 +316,8 @@ class PackwizMaterializerTest {
         assertEquals(1, e.getFiles().size());
         ModFetcher.MissingFileException missing = e.getFiles().get(0);
         assertTrue(missing.isBlocked());
+        assertTrue(missing.isUploadNeeded());
+        assertFalse(CurseforgeCheck.canCheck(missing), "CurseForge answered already");
         assertEquals("Blocked", missing.getModName());
         assertEquals("https://www.curseforge.com/projects/1", missing.getProjectPage());
         assertEquals("https://www.curseforge.com/minecraft/mc-mods/blocked/download/2", missing.getDownloadPage());
@@ -324,6 +326,21 @@ class PackwizMaterializerTest {
         TestFiles.write(new File(web, "vendor/" + hash + "/blocked mod-1.0.jar"), data);
         materializer.materialize();
         assertArrayEquals(data, TestFiles.read(new File(output, "src/mods/blocked mod-1.0.jar")));
+    }
+
+    @Test
+    void failedDownloadNeedsNoUpload() throws Exception {
+        TestFiles.write(new File(web, "v1/mods/1/files/2"),
+                ("{\"data\":{\"id\":2,\"downloadUrl\":\"" + server.url("gone.jar") + "\"}}").getBytes("UTF-8"));
+        write("mods/gone.pw.toml", "filename = \"gone.jar\"\n\n[download]\nhash-format = \"sha1\"\n" +
+                "hash = \"" + TestFiles.sha1(new byte[]{1}) + "\"\nmode = \"metadata:curseforge\"\n\n" +
+                "[update]\n[update.curseforge]\nfile-id = 2\nproject-id = 1\n");
+        PackwizMaterializer materializer = materializer();
+        materializer.getModFetcher().setCurseforgeApiKey("test-key");
+        materializer.getModFetcher().setCurseforgeApiUrl(server.getBaseUrl().toString());
+
+        MissingFilesException e = assertThrows(MissingFilesException.class, materializer::materialize);
+        assertFalse(e.getFiles().get(0).isUploadNeeded(), "CurseForge lets programs download it");
     }
 
     @Test
@@ -337,6 +354,8 @@ class PackwizMaterializerTest {
         MissingFilesException e = assertThrows(MissingFilesException.class, materializer::materialize);
         ModFetcher.MissingFileException missing = e.getFiles().get(0);
         assertFalse(missing.isBlocked(), "CurseForge was not asked");
+        assertTrue(missing.isUploadNeeded());
+        assertTrue(CurseforgeCheck.canCheck(missing));
         assertEquals("https://www.curseforge.com/minecraft/texture-packs/pretty/download/2", missing.getDownloadPage());
 
         File other = TestFiles.write(new File(temp, "downloads/other.zip"), new byte[]{1});

@@ -7,6 +7,7 @@ package com.skcraft.launcher.builder.packwiz;
 
 import com.google.common.base.Charsets;
 import com.google.common.base.Joiner;
+import lombok.Data;
 import lombok.NonNull;
 import lombok.extern.java.Log;
 
@@ -38,6 +39,15 @@ public class PackwizCommand {
         this.program = program;
     }
 
+    /** What packwiz did. */
+    @Data
+    static class Result {
+        /** 0 when it did what it was asked to. */
+        private final int code;
+        /** The lines that it printed. */
+        private final List<String> lines;
+    }
+
     /**
      * Run packwiz, answering yes to its questions.
      *
@@ -45,6 +55,20 @@ public class PackwizCommand {
      * @throws IOException if it failed, with what it printed last
      */
     public List<String> run(@NonNull File packDir, String... args) throws IOException, InterruptedException {
+        Result result = execute(packDir, args);
+        List<String> lines = result.getLines();
+        if (result.getCode() != 0) {
+            List<String> last = lines.subList(Math.max(0, lines.size() - 5), lines.size());
+            throw new IOException("packwiz could not do this: " +
+                    (last.isEmpty() ? "it stopped with code " + result.getCode() : Joiner.on('\n').join(last)));
+        }
+        return lines;
+    }
+
+    /**
+     * Run packwiz, answering yes to its questions, when it isn't an error that it fails.
+     */
+    Result execute(@NonNull File packDir, String... args) throws IOException, InterruptedException {
         List<String> command = new ArrayList<String>(program);
         command.addAll(Arrays.asList(args));
         command.add("-y");
@@ -76,13 +100,7 @@ public class PackwizCommand {
             thread.start();
 
             List<String> lines = reader.get();
-            int code = process.waitFor();
-            if (code != 0) {
-                List<String> last = lines.subList(Math.max(0, lines.size() - 5), lines.size());
-                throw new IOException("packwiz could not do this: " +
-                        (last.isEmpty() ? "it stopped with code " + code : Joiner.on('\n').join(last)));
-            }
-            return lines;
+            return new Result(process.waitFor(), lines);
         } catch (ExecutionException e) {
             throw new IOException("Could not read what packwiz printed", e.getCause());
         } finally {

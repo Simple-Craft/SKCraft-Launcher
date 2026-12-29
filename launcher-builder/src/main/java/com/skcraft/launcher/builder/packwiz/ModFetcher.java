@@ -94,6 +94,7 @@ public class ModFetcher {
 
         List<String> problems = new ArrayList<String>();
         boolean blocked = false;
+        boolean uploadNeeded = false;
 
         // 1. The URL in the file
         String url = Strings.emptyToNull(download.getUrl());
@@ -108,9 +109,11 @@ public class ModFetcher {
         if (needsCurseforge) {
             if (curseforgeApiKey == null) {
                 problems.add("CurseForge: " + CURSEFORGE_KEY_ENV + " is not set, so CurseForge was not asked");
+                uploadNeeded = true;
             } else {
                 String curseforgeUrl = findCurseforgeUrl(curseforge, problems);
                 blocked = NOT_ALLOWED.equals(problems.isEmpty() ? null : problems.get(problems.size() - 1));
+                uploadNeeded = curseforgeUrl == null;
                 if (curseforgeUrl != null && tryDownload(curseforgeUrl, cached, hf, hash, problems)) {
                     return cached;
                 }
@@ -132,7 +135,7 @@ public class ModFetcher {
             problems.add("Vendored files: no vendor URL was given");
         }
 
-        throw new MissingFileException(mod, source, format, hash, blocked, problems);
+        throw new MissingFileException(mod, source, format, hash, blocked, uploadNeeded, problems);
     }
 
     private File cachedFile(String format, String hash) {
@@ -181,10 +184,15 @@ public class ModFetcher {
         private final PackwizMod.Curseforge curseforge;
         /** Whether CurseForge said that only people may download the file. False when it was not asked. */
         private final boolean blocked;
+        /**
+         * Whether the vendored files need a copy, as far as is known: CurseForge gave no address to download the
+         * file from, or could not be asked. {@link CurseforgeCheck} can still find that it isn't needed.
+         */
+        private final boolean uploadNeeded;
         private final List<String> problems;
 
         MissingFileException(PackwizMod mod, String source, String hashFormat, String hash, boolean blocked,
-                             List<String> problems) {
+                             boolean uploadNeeded, List<String> problems) {
             super(describe(mod.getFilename(), source, hash + "/" + mod.getFilename(), page(mod.getCurseforge()), problems));
             this.filename = mod.getFilename();
             this.modName = Strings.isNullOrEmpty(mod.getName()) ? mod.getFilename() : mod.getName();
@@ -193,6 +201,7 @@ public class ModFetcher {
             this.hash = hash;
             this.curseforge = mod.getCurseforge();
             this.blocked = blocked;
+            this.uploadNeeded = uploadNeeded;
             this.problems = problems;
         }
 

@@ -4,7 +4,8 @@
 #   build-packwiz.sh <output folder> <properties file> <URL of the folder the builds will be in>
 #
 # packwiz has no releases of its own, so this pins a commit. To move to a newer one, change
-# PACKWIZ_COMMIT and try the Mods window with it: PackEditor reads some of what packwiz prints.
+# PACKWIZ_COMMIT and try the Mods window with it: PackEditor and
+# CurseforgeCheck read some of what packwiz prints.
 set -euo pipefail
 
 PACKWIZ_COMMIT=170b22d785959dda5876b54b7f16e1b807a57fb6
