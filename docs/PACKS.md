@@ -273,10 +273,11 @@ not change keeps its published manifest and version.
   passwords or tokens in the modpack repository.
 - **Mods that can't be downloaded by a program** have to be uploaded to the
   vendored files once, by someone with an upload token or the storage password. Creator
-  Tools opens the mod's page, finds the download by its hash, and uploads it. It does so by
-  itself only when CurseForge said that programs may not download the mod, which it can
-  only ask with a `CURSEFORGE_API_KEY`. Otherwise the person decides, after **Check packs**
-  names the mod.
+  Tools opens the mod's page, finds the download by its hash, and uploads it. Without a
+  `CURSEFORGE_API_KEY` it first lets packwiz try, which has a key of its own, so a person only
+  has to download the mods whose authors don't allow programs to. When packwiz can't be
+  used, Creator Tools can't tell which mods those are: then a person downloads every new
+  CurseForge mod, and all of them are uploaded.
 - **An upload token is saved in Creator Tools' own `config.json`**, in the *SKCraft
   Modpack Creator* folder in Documents, as plain text. It is never put in a pack. If someone else
   could have read it, replace it as `upload-script/README.md` says.

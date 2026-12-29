@@ -66,18 +66,19 @@ Anyone can download the file after that. Only add mods that you may share.
 
 ### When a mod has to be downloaded with a browser
 
-CurseForge only gives a mod to a program that has a key, and some authors allow no program at
-all. When you press **Test**, Creator Tools lists the new mods that it can't get. Select one,
-press **Download in Browser**, and download the file. Creator Tools recognizes it in your
-Downloads folder. When all of them are there, press **Continue**.
+Some authors on CurseForge don't let programs download their mods. When you press **Test**,
+Creator Tools lists the new mods that it can't get. Select one, press **Download in Browser**, and
+download the file. Creator Tools recognizes it in your Downloads folder and uploads a copy to the
+server, as GitHub can't download the mod either. When all of them are there, press **Continue**.
 
-GitHub has a key, so it gets most of these mods itself. If **Check packs** says on your pull
-request that it can't download one, the server needs a copy:
+To upload you need a token of your own. Ask a maintainer for one, and fill it in under **Tools >
+Upload Settings**, or when you press **Upload** in the list of mods. This is only needed once. Keep
+the token to yourself.
 
-1. Ask a maintainer for an upload token, and fill it in under **Tools > Upload Settings**. This is
-   only needed once. Keep the token to yourself.
-2. Select the mod in the **Mods** window and press **Upload**.
-3. On the pull request's page, run **Check packs** again.
+If **Check packs** says on your pull request that it can't download a mod, the server has no copy:
+
+1. Select the mod in the **Mods** window and press **Upload**.
+2. On the pull request's page, run **Check packs** again.
 
 ## Changing a modpack with packwiz
 

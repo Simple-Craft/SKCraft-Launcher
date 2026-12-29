@@ -42,6 +42,7 @@ import lombok.extern.java.Log;
 
 import javax.swing.*;
 import javax.swing.filechooser.FileNameExtensionFilter;
+import java.awt.Window;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -68,12 +69,12 @@ public class PackModsController {
     private PackModTableModel model;
 
     /** Says what can take so long, when something does. */
-    private static class WaitProgress implements ProgressObservable {
+    static class WaitProgress implements ProgressObservable {
         private static final long LONG_WAIT = 20 * 1000;
         private final long started = System.currentTimeMillis();
         private final String status;
 
-        private WaitProgress(String status) {
+        WaitProgress(String status) {
             this.status = status;
         }
 
@@ -281,6 +282,11 @@ public class PackModsController {
     }
 
     private boolean askUploadSettings() {
+        return askUploadSettings(dialog, pack, config, executor);
+    }
+
+    /** @return true if there is a token now */
+    static boolean askUploadSettings(Window parent, Pack pack, CreatorConfig config, ListeningExecutorService executor) {
         String url = null;
         try {
             PackRepository repository = PackRepository.find(pack.getDirectory());
@@ -288,7 +294,7 @@ public class PackModsController {
         } catch (IOException ignored) {
             // Then the person has to fill the address in
         }
-        return UploadSettingsDialog.showSettings(dialog, config, url, executor) && config.canUpload();
+        return UploadSettingsDialog.showSettings(parent, config, url, executor) && config.canUpload();
     }
 
     private void upload(List<PackEditor.Entry> entries) {
@@ -323,10 +329,10 @@ public class PackModsController {
             }
             return uploaded;
         }), executor).handleAsync(uploaded -> SwingHelper.showMessageDialog(dialog, uploaded == 0
-                ? "The server had a copy already." : "Uploaded. Run Check packs again on the pull request's page.",
+                ? "The server has a copy." : "Uploaded. Run Check packs again on the pull request's page.",
                 "Upload", null, JOptionPane.INFORMATION_MESSAGE), ex -> {}, SwingExecutor.INSTANCE);
         ProgressDialog.showProgress(dialog, deferred, progress, "Uploading...", "Getting the files...");
-        MissingModsController.handleErrors(dialog, deferred, fetcher, config, executor, () -> upload(entries));
+        MissingModsController.handleErrors(dialog, deferred, pack, tool, config, executor, () -> upload(entries));
     }
 
     private void add() {
